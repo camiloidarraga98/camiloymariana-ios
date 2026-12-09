@@ -60,12 +60,14 @@ def main():
     def save():
         (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     def run(args, label, log=None):
+        print("Etapa:", label, flush=True)
         if log:
             with open(output / log, "w") as stream:
                 result = subprocess.run(args, stdout=stream, stderr=subprocess.STDOUT)
         else:
             result = subprocess.run(args, capture_output=True)
         if result.returncode:
+            print("Etapa no completada:", label, flush=True)
             raise RuntimeError(label + " no terminó correctamente. Consulta el diagnóstico privado.")
         return result.stdout if not log else b""
     save()
@@ -98,7 +100,7 @@ def main():
             raise ValueError("El certificado importado no está incluido en el perfil autorizado.")
         run(["security", "list-keychains", "-d", "user", "-s", str(keychain), *original_keychains], "Selección temporal del keychain")
         search_changed = True
-        profile_dir = Path.home() / "Library/MobileDevice/Provisioning Profiles"
+        profile_dir = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
         profile_dir.mkdir(parents=True, exist_ok=True)
         candidate = profile_dir / (profile_id + ".mobileprovision")
         if candidate.exists():
