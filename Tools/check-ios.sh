@@ -17,4 +17,4 @@ defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
 xcodebuild -project CamiloMariana.xcodeproj -scheme "CamiloMariana Demo" -configuration Debug \
   -destination "platform=iOS Simulator,id=$cm_simulator_id" -parallel-testing-enabled NO \
   -derivedDataPath build/ci/simulator -resultBundlePath build/ci/ios-ui.xcresult \
-  CODE_SIGNING_ALLOWED=NO test 2>&1 | tee build/ci/ios-ui.log
+  CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES ARCHS="$(uname -m)" test 2>&1 | tee build/ci/ios-ui.log
