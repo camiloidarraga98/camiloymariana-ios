@@ -4,6 +4,7 @@ import MercadoCore
 @main @MainActor struct CamiloMarianaApp: App {
     @State private var store: MercadoStore
     private let isDemo: Bool
+    @State private var purchases: PurchaseStore
     init() {
         let arguments = ProcessInfo.processInfo.arguments
         let demo = arguments.contains("--demo")
@@ -26,11 +27,17 @@ import MercadoCore
         if demo && ProcessInfo.processInfo.arguments.contains("--uitesting") {
             try? FileManager.default.removeItem(at: url)
         }
+        let purchaseFilename = demo ? "purchases-demo.json" : (localURL != nil ? "purchases-local.json" : "purchases.json")
+        let purchaseURL = directory.appendingPathComponent(purchaseFilename)
+        if demo && ProcessInfo.processInfo.arguments.contains("--uitesting") {
+            try? FileManager.default.removeItem(at: purchaseURL)
+        }
+        _purchases = State(initialValue: PurchaseStore(storage: FilePurchaseLedgerStorage(url: purchaseURL)))
         _store = State(initialValue: MercadoStore(api: api, storage: FileListStorage(url: url)))
     }
     var body: some Scene {
         WindowGroup {
-            RootView(store: store, isDemo: isDemo)
+            RootView(store: store, isDemo: isDemo, purchases: purchases)
                 .preferredColorScheme(.light)
         }
     }

@@ -51,4 +51,29 @@ import XCTest
         app.buttons["undo"].tap()
         XCTAssertTrue(app.buttons["product-arandanos"].waitForExistence(timeout: 10))
     }
+    func testPurchaseResumesThenSavesAndLeavesListUntouched() {
+        let app = launch()
+        app.buttons["product-arandanos"].tap()
+        app.tabBars.buttons["Compras"].tap()
+        app.buttons["purchase-new"].tap()
+        app.buttons["purchase-start"].tap()
+        XCTAssertTrue(app.staticTexts["Costco"].waitForExistence(timeout: 10))
+        let row = app.buttons["purchase-check-arandanos"]
+        XCTAssertTrue(row.exists)
+        row.tap()
+        app.terminate()
+        // Resume the same demo files without the fresh-test reset flag.
+        app.launchArguments = ["--demo"]
+        app.launch()
+        app.tabBars.buttons["Compras"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["purchase-finish"].isEnabled)
+        app.buttons["purchase-finish"].tap()
+        app.buttons["purchase-save"].tap()
+        XCTAssertTrue(app.buttons["purchase-history-row"].waitForExistence(timeout: 10))
+        app.buttons["purchase-stats"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["purchase-frequency-arandanos"].firstMatch.waitForExistence(timeout: 10))
+        app.tabBars.buttons["Mi lista"].tap()
+        XCTAssertTrue(app.staticTexts["1 pendientes"].waitForExistence(timeout: 10))
+    }
 }

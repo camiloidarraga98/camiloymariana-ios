@@ -1,11 +1,12 @@
 import SwiftUI
 import MercadoCore
 
-enum AppTab: Hashable { case catalog, list }
+enum AppTab: Hashable { case catalog, list, purchases }
 
 @MainActor struct RootView: View {
     @Bindable var store: MercadoStore
     let isDemo: Bool
+    let purchases: PurchaseStore
     @State private var tab = AppTab.catalog
     @Environment(\.scenePhase) private var phase
     var body: some View {
@@ -23,6 +24,11 @@ enum AppTab: Hashable { case catalog, list }
             .tabItem { Label("Mi lista", systemImage: "checklist") }
             .badge(store.pendingCount)
             .tag(AppTab.list)
+            NavigationStack {
+                PurchasesView(purchases: purchases, market: store)
+            }
+            .tabItem { Label("Compras", systemImage: "cart") }
+            .tag(AppTab.purchases)
         }
         .tint(Palette.night)
         .task { if !store.hasLoaded { await store.refresh() } }
