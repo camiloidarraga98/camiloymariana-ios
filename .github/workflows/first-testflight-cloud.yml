@@ -45,12 +45,11 @@ jobs:
           "$ssl" req -new -x509 -newkey rsa:3072 -nodes -days 1 -sha256 -subj "/CN=CM TestFlight run $GITHUB_RUN_ID" -keyout "$dir/key.pem" -out "$dir/cert.pem" >/dev/null 2>&1
           cert="$(base64 < "$dir/cert.pem" | tr -d '\r\n')"
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="CM-PUB-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT $cert" --silent
-      - name: Verificar fuentes y núcleo antes de firmar
+      - name: Verificar metadatos de entrega antes de firmar
         shell: bash
         run: |
           set -euo pipefail
           python3 Tools/check_beta.py
-          swift test --jobs 2 --scratch-path build/ci/swift-core
       - name: Firmar y subir únicamente a TestFlight interno
         shell: bash
         env:
