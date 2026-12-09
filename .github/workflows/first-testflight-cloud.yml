@@ -1,0 +1,99 @@
+name: Camilo y Mariana · primera beta firmada
+on:
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Número del registro privado de coordinación
+        required: true
+        type: string
+      approved:
+        description: Confirmo la única subida interna y el cómputo incluido
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: camilo-mariana-first-beta
+  cancel-in-progress: false
+jobs:
+  ios:
+    if: ${{ github.event.repository.private && github.repository == 'camiloidarraga98/camiloymariana-ios' && github.ref == 'refs/heads/main' && github.actor == 'camiloidarraga98' && inputs.approved }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: python3 Tools/select_xcode.py --github-env "$GITHUB_ENV"
+      - name: Validar el alcance y preparar recepción cifrada
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+        run: |
+          set -euo pipefail
+          [[ "$ISSUE_NUMBER" =~ ^[1-9][0-9]{0,7}$ ]]
+          umask 077
+          chmod 700 "$RUNNER_TEMP"
+          dir="$RUNNER_TEMP/cm-one-shot"
+          mkdir -m 700 "$dir"
+          ssl="$(brew --prefix openssl@3)/bin/openssl"
+          "$ssl" req -new -x509 -newkey rsa:3072 -nodes -days 1 -sha256 -subj "/CN=CM TestFlight run $GITHUB_RUN_ID" -keyout "$dir/key.pem" -out "$dir/cert.pem" >/dev/null 2>&1
+          cert="$(base64 < "$dir/cert.pem" | tr -d '\r\n')"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="CM-PUB-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT $cert" --silent
+      - name: Verificar fuentes y núcleo antes de firmar
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 Tools/check_beta.py
+          swift test --jobs 2 --scratch-path build/ci/swift-core
+      - name: Firmar y subir únicamente a TestFlight interno
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          CM_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          CM_BUILD_NUMBER: '1'
+          CM_UPLOAD_TO_TESTFLIGHT: 'true'
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/cm-one-shot"
+          trap 'rm -rf "$dir"' EXIT
+          ssl="$(brew --prefix openssl@3)/bin/openssl"
+          marker="CM-SEALED-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT "
+          for ((i=0; i<36; i++)); do
+            body="$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" --jq .body)"
+            if [[ "$body" == "$marker"* ]]; then
+              printf '%s' "${body#"$marker"}" | "$ssl" base64 -d -A > "$dir/sealed.der"
+              break
+            fi
+            sleep 15
+          done
+          [ -s "$dir/sealed.der" ]
+          "$ssl" cms -decrypt -binary -inform DER -in "$dir/sealed.der" -recip "$dir/cert.pem" -inkey "$dir/key.pem" -out "$dir/credentials.json" >/dev/null 2>&1
+          unset GH_TOKEN
+          python3 - "$dir/credentials.json" <<'PY'
+          import json, os, pathlib, subprocess, sys
+          path = pathlib.Path(sys.argv[1])
+          payload = json.loads(path.read_text())
+          fields = {"CM_CERTIFICATE_P12_BASE64", "CM_CERTIFICATE_PASSWORD", "CM_PROFILE_BASE64", "CM_ASC_KEY_ID", "CM_ASC_ISSUER_ID", "CM_ASC_PRIVATE_KEY"}
+          assert set(payload) == fields and all(isinstance(v, str) and v for v in payload.values())
+          path.unlink()
+          subprocess.run([sys.executable, "Tools/distribute_internal.py"], env={**os.environ, **payload}, check=True)
+          PY
+      - name: Limpiar la sesión de firma
+        if: ${{ always() }}
+        run: rm -rf "$RUNNER_TEMP/cm-one-shot"
+      - name: Conservar solo diagnósticos privados
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: cm-first-beta-${{ github.run_id }}
+          retention-days: 1
+          if-no-files-found: ignore
+          path: |
+            build/distribution/*.log
+            build/distribution/receipt.json
