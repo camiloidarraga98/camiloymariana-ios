@@ -1,4 +1,15 @@
-# Camilo y Mariana · iPhone
+# Camilo y Mariana · iPhone y web
+
+Este es el repositorio privado compartido de la app iPhone y el sitio **https://camiloymariana.co**.
+
+- **iPhone:** `App/`, `Sources/`, `Tests/` y `CamiloMariana.xcodeproj` permanecen en la raíz.
+- **Web y API compartida:** [`web/`](web/) contiene la fuente de Sites, la identidad visual y las pruebas locales. Empieza por [web/README.md](web/README.md).
+- **Procedencia web:** copia de Sites versión 7, commit `4b56d55e9af7fe31067f7871dd8cbb6c19899c87`, importada desde `camiloymariana-web` commit `680949437b8e34f903b216aed9f3522d3ec079c7`. [web/SOURCE_SITE.json](web/SOURCE_SITE.json) conserva los datos del sitio.
+- Un push no publica la web ni inicia los workflows manuales de iOS. La web sigue alojada en Sites; la base pública no está exportada a GitHub.
+
+Para trabajar con la web desde Codex Cloud, selecciona este repositorio y usa `web/` como directorio de trabajo. Ejecuta las pruebas con la base local y conserva el contrato que consume iPhone.
+
+## Proyecto iPhone
 
 MVP privado nativo en SwiftUI para iPhone (iOS 17 o posterior). Abre **CamiloMariana.xcodeproj**, no Package.swift, para ejecutar la app. El paquete Swift contiene el núcleo y sus pruebas; por sí solo no es una app de iPhone.
 
@@ -6,13 +17,15 @@ Incluye Catálogo / Mi lista, buscador visible al entrar, pasillos Alimentos / H
 
 ## Preparación de TestFlight · 9 de diciembre
 
-Se preparó una identidad independiente para **co.camiloymariana.mercado.private**, equipo verificado **AYHVYN8BJF**, versión **0.1.0 (1)**. Ya hay icono, manifiesto de privacidad, esquema **CamiloMariana TestFlight** y configuración Release separada de Debug. El repositorio privado autorizado es `camiloidarraga98/camiloymariana-ios`. Ya hay workflows manuales sin firma y de distribución interna; no se ha ejecutado CI, generado un archivo firmado ni subido una beta.
+Identidad independiente: **co.camiloymariana.mercado.private**, equipo verificado **AYHVYN8BJF**, ficha de App Store Connect **6844799990**. El último estado confirmado de distribución es la beta **0.1.0 (2)**, subida y disponible en TestFlight interno para el grupo **Tester**. La autorización de esa única subida ya se consumió y su llave temporal se revocó. No lanzar otra subida sin una autorización nueva.
 
-Consulta [Distribution/TESTFLIGHT.md](Distribution/TESTFLIGHT.md) para las evidencias, bloqueos y continuación exacta. Para una subida actual, Apple requiere Xcode 26+ y SDK iOS 26+; el despliegue mínimo de la app permanece en iOS 17.
+Esta incorporación de la web no modifica el proyecto, la versión, la firma ni los workflows de iOS. El HEAD de `main` anterior a la incorporación era `d1af2a70625c72b36b4270c7e1c2411567ce8530`; este dato no prueba qué commit generó la beta. Verificar las evidencias del build antes de cualquier distribución posterior. Ya hay icono, manifiesto de privacidad, esquema **CamiloMariana TestFlight** y configuración Release separada de Debug.
+
+Los documentos de [Distribution/](Distribution/) y [Validation/](Validation/) conservan la preparación y las comprobaciones originales; sus menciones de subida pendiente describen aquella copia y no el estado confirmado de TestFlight. Antes de distribuir, verificar en Apple la versión procesada, el nuevo número de build y los requisitos vigentes de Xcode/SDK. El despliegue mínimo de la app permanece en iOS 17.
 
 ## CI privado manual
 
-`.github/workflows/ios-private-checks.yml` compila y prueba en un runner macOS sin firma cuando se lance manualmente con cupo incluido comprobado. Subir un commit no inicia ningún job. El segundo workflow, `testflight-internal-manual.yml`, permanece deshabilitado hasta configurar expresamente la distribución y sus secretos del entorno; la subida a Apple está desactivada por defecto.
+Los tres workflows existentes en `.github/workflows/` usan únicamente `workflow_dispatch`; añadir la web no ejecuta CI. `ios-private-checks.yml` comprueba iOS sin firma cuando se lanza manualmente con cupo verificado. Los workflows de distribución requieren sus condiciones, secretos y autorización específica. La credencial temporal de la primera subida ya está revocada; no reutilizar aquella autorización.
 
 Consulta [Distribution/PRIVATE-CI.md](Distribution/PRIVATE-CI.md) para verificar cupo y [Distribution/SIGNING.md](Distribution/SIGNING.md) para permisos y firma. No se necesita un Mac personal para el workflow de GitHub. El alta inicial de Xcode Cloud sigue condicionada a lo que Apple permita para el nuevo producto.
 
@@ -23,7 +36,7 @@ Consulta [Distribution/PRIVATE-CI.md](Distribution/PRIVATE-CI.md) para verificar
 3. Para repetir el recorrido de dos clientes sin producción, usa **CamiloMariana Local** y el servidor de prueba descrito en [ACCEPTANCE.md](ACCEPTANCE.md).
 4. **CamiloMariana** usa la API pública real. Los botones de edición de este esquema sí cambian el catálogo compartido. Todas las pruebas automatizadas usan mocks o loopback.
 
-No se ha compilado ni ejecutado la interfaz iOS en este entorno Linux. El núcleo está compilado y probado; la sintaxis SwiftUI, el proyecto y los esquemas están verificados estructuralmente. El build con el SDK de Apple, el simulador y la revisión visual quedan pendientes en un Mac. No hay IPA ni publicación en TestFlight/App Store.
+La validación original en Linux compiló y probó el núcleo y comprobó estructuralmente la sintaxis SwiftUI, el proyecto y los esquemas. Esos resultados no son una validación visual en simulador. La beta confirmada en TestFlight se generó en un flujo posterior; no atribuir su compilación ni su firma a estas evidencias locales. App Store sigue fuera del alcance autorizado.
 
 Para compilar y correr las tres pruebas UI en un Mac:
 
@@ -79,7 +92,7 @@ Hay **26 pruebas Swift pasadas**, incluidas dos de aceptación con clientes de c
 
 El simulador y el SDK de iOS requieren Xcode en un Mac; el paso pendiente está automatizado en `Tools/check-ios.sh`. Para instalar en un iPhone físico hay que configurar una cuenta y un equipo de firma en Xcode. Apple permite pruebas personales con Personal Team y exige renovar periódicamente esa instalación. Consulta la [guía de ejecución de Apple](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices) y las [opciones de cuenta](https://developer.apple.com/help/account/basics/about-your-developer-account).
 
-La distribución requiere membresía y configuración de Apple Developer/App Store Connect. La preparación para TestFlight interno ya está autorizada; App Store queda fuera. Este proyecto no incluye certificados, credenciales, compras, registro ejecutado de identificadores ni distribución. El identificador `co.camiloymariana.mercado.private` es independiente; el coordinador está verificando/gestionando su registro en el equipo confirmado.
+La identidad `co.camiloymariana.mercado.private` y la ficha de Camilo y Mariana son independientes de JAC App. Este repositorio no contiene certificados ni credenciales. La autorización anterior de una sola subida interna está consumida; no realizar otra distribución ni publicación en App Store como parte del trabajo web.
 
 ## Archivos
 

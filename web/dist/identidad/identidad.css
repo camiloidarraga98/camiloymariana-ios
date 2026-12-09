@@ -1,0 +1,16 @@
+/* Camilo y Mariana · identidad vigente */
+:root {
+  --cm-navy:#1c293c;--cm-blue:#263a52;--cm-orange:#b39a68;
+  --cm-ice:#f6f4ef;--cm-white:#fffdf9;--cm-dark:#202a36;
+  --cm-muted:#555961;--cm-line:#d9d3c7;--cm-tint:#eaece9;
+  --cm-ink-on-orange:#201d18;--cm-metal-dark:#755c31;
+  --cm-ui:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --cm-display:Georgia,Cambria,"Times New Roman",serif;
+  --cm-number:Georgia,Cambria,serif;
+}
+
+/* Acentos de sección: color para orientarse, no solo decorar. */
+:root {
+  --cm-olive-ink:#3f4d34;--cm-olive-line:#8a9a69;--cm-olive-paper:#e7ebda;
+  --cm-terra-ink:#753f31;--cm-terra-line:#b37a63;--cm-terra-paper:#f3e1d7;
+}

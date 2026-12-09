@@ -1,0 +1,15 @@
+{
+  "project_id": "appgprj_6b18778e20948191b4be6fb5600372c6",
+  "title": "Mercado de la casa",
+  "live_url": "https://camiloymariana.co",
+  "platform_url": "https://mercado-de-la-casa-q8n4.camilo107389.chatgpt.site",
+  "source_commit": "4b56d55e9af7fe31067f7871dd8cbb6c19899c87",
+  "site_version": 7,
+  "deployment_id": "appgdep_6b18907e71008191b3d51c03bb546d58",
+  "database_binding": "DB",
+  "database_tables": [
+    "catalog_changes"
+  ],
+  "copy_scope": "tracked application source only; no live database export or credentials",
+  "hosting": "Sites; a GitHub push alone does not deploy the website"
+}
