@@ -8,10 +8,25 @@ import XCTest
         XCTAssertTrue(app.staticTexts["demo-label"].waitForExistence(timeout: 10))
         return app
     }
+    private func tapTab(_ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        // iPhone Duo may put the native tab controls on an edge or expose them as a sidebar.
+        let legacy = app.tabBars.buttons[title]
+        if legacy.exists && legacy.isHittable {
+            legacy.tap()
+            return
+        }
+        let adaptive = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@ OR identifier == %@", title, title))
+        if let target = adaptive.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+            target.tap()
+            return
+        }
+        XCTFail("No se pudo encontrar la pestaña \(title). Árbol demo: \(app.debugDescription)", file: file, line: line)
+    }
     func testCatalogListBoughtAndUndo() async {
         let app = launch()
         app.buttons["product-arandanos"].tap()
-        app.tabBars.buttons["Mi lista"].tap()
+        tapTab("Mi lista", in: app)
         let row = app.buttons["shopping-arandanos"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
@@ -28,7 +43,7 @@ import XCTest
         XCTAssertGreaterThan(second.frame.minX, first.frame.minX + 40)
         XCTAssertEqual(first.frame.midY, second.frame.midY, accuracy: 4)
         first.tap()
-        app.tabBars.buttons["Mi lista"].tap()
+        tapTab("Mi lista", in: app)
         XCTAssertTrue(app.buttons["shopping-arandanos"].waitForExistence(timeout: 10))
     }
     func testDuoCatalogRetainsRowsInCompactAndAccessibilityWidths() {
@@ -79,7 +94,7 @@ import XCTest
     func testPurchaseResumesThenSavesAndLeavesListUntouched() {
         let app = launch()
         app.buttons["product-arandanos"].tap()
-        app.tabBars.buttons["Compras"].tap()
+        tapTab("Compras", in: app)
         app.buttons["purchase-new"].tap()
         app.buttons["purchase-start"].tap()
         XCTAssertTrue(app.staticTexts["Costco"].waitForExistence(timeout: 10))
@@ -90,7 +105,7 @@ import XCTest
         // Resume the same demo files without the fresh-test reset flag.
         app.launchArguments = ["--demo"]
         app.launch()
-        app.tabBars.buttons["Compras"].tap()
+        tapTab("Compras", in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["purchase-finish"].isEnabled)
         app.buttons["purchase-finish"].tap()
@@ -98,12 +113,12 @@ import XCTest
         XCTAssertTrue(app.buttons["purchase-history-row"].waitForExistence(timeout: 10))
         app.buttons["purchase-stats"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["purchase-frequency-arandanos"].firstMatch.waitForExistence(timeout: 10))
-        app.tabBars.buttons["Mi lista"].tap()
+        tapTab("Mi lista", in: app)
         XCTAssertTrue(app.staticTexts["1 pendientes"].waitForExistence(timeout: 10))
     }
     func testCarullaRemindersAreOptionalAndIndependent() {
         let app = launch()
-        app.tabBars.buttons["Compras"].tap()
+        tapTab("Compras", in: app)
         app.buttons["carulla-reminders"].tap()
         let fruits = app.switches["carulla-toggle-tuesday"]
         let meats = app.switches["carulla-toggle-wednesday"]
