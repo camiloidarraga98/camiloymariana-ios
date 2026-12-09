@@ -4,6 +4,7 @@ import MercadoCore
 @MainActor struct PurchasesView: View {
     @Bindable var purchases: PurchaseStore
     @Bindable var market: MercadoStore
+    let reminders: CarullaReminders
     @State private var sheet: ActionSheet?
     @State private var dismissDraft = false
     private enum ActionSheet: String, Identifiable {
@@ -73,6 +74,15 @@ import MercadoCore
         .navigationTitle("Compras").navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Palette.ivory, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    CarullaRemindersView(reminders: reminders)
+                } label: { Image(systemName: "bell") }
+                .accessibilityLabel("Avisos de Carulla")
+                .accessibilityIdentifier("carulla-reminders")
+            }
+        }
         .sheet(item: $sheet) { action in
             switch action {
             case .start:

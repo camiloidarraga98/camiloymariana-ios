@@ -76,4 +76,21 @@ import XCTest
         app.tabBars.buttons["Mi lista"].tap()
         XCTAssertTrue(app.staticTexts["1 pendientes"].waitForExistence(timeout: 10))
     }
+    func testCarullaRemindersAreOptionalAndIndependent() {
+        let app = launch()
+        app.tabBars.buttons["Compras"].tap()
+        app.buttons["carulla-reminders"].tap()
+        let fruits = app.switches["carulla-toggle-tuesday"]
+        let meats = app.switches["carulla-toggle-wednesday"]
+        XCTAssertTrue(fruits.waitForExistence(timeout: 10))
+        XCTAssertEqual(fruits.value as? String, "0")
+        XCTAssertEqual(meats.value as? String, "0")
+        fruits.tap()
+        let isOn = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: fruits)
+        XCTAssertEqual(XCTWaiter.wait(for: [isOn], timeout: 8), .completed)
+        XCTAssertEqual(meats.value as? String, "0")
+        app.buttons["carulla-time-tuesday"].tap()
+        XCTAssertTrue(app.buttons["carulla-time-save"].waitForExistence(timeout: 8))
+        app.buttons["carulla-time-save"].tap()
+    }
 }

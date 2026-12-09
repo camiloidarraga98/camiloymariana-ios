@@ -7,6 +7,7 @@ enum AppTab: Hashable { case catalog, list, purchases }
     @Bindable var store: MercadoStore
     let isDemo: Bool
     let purchases: PurchaseStore
+    let reminders: CarullaReminders
     @State private var tab = AppTab.catalog
     @Environment(\.scenePhase) private var phase
     var body: some View {
@@ -25,15 +26,19 @@ enum AppTab: Hashable { case catalog, list, purchases }
             .badge(store.pendingCount)
             .tag(AppTab.list)
             NavigationStack {
-                PurchasesView(purchases: purchases, market: store)
+                PurchasesView(purchases: purchases, market: store, reminders: reminders)
             }
             .tabItem { Label("Compras", systemImage: "cart") }
             .tag(AppTab.purchases)
         }
         .tint(Palette.night)
         .task { if !store.hasLoaded { await store.refresh() } }
+        .task { await reminders.refresh() }
         .onChange(of: phase) { _, newPhase in
-            if newPhase == .active { Task { await store.refresh() } }
+            if newPhase == .active {
+                Task { await store.refresh() }
+                Task { await reminders.refresh() }
+            }
         }
         .alert("No pudimos completar la acción", isPresented: Binding(
             get: { store.errorMessage != nil },
