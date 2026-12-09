@@ -312,6 +312,8 @@ private struct PurchaseDetail: View {
 private struct PurchaseStatisticsView: View {
     let history: [CompletedPurchase]
     @State private var selectedStore: String?
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
         let all = PurchaseStatistics(history: history)
         let stats = PurchaseStatistics(history: history, store: selectedStore)
@@ -321,8 +323,17 @@ private struct PurchaseStatisticsView: View {
                     Text("Todas").tag(nil as String?)
                     ForEach(all.stores) { Text($0.label).tag(Optional($0.label)) }
                 }
-                LabeledContent("Compras", value: "\(stats.visits)")
-                LabeledContent("Unidades por compra", value: stats.averageUnits.formatted(.number.precision(.fractionLength(0...1))))
+                let average = stats.averageUnits.formatted(.number.precision(.fractionLength(0...1)))
+                if widthClass == .regular && !textSize.isAccessibilitySize {
+                    HStack(spacing: 12) {
+                        summaryMetric("Compras", value: "\(stats.visits)", tint: Palette.olive)
+                        summaryMetric("Unidades por compra", value: average, tint: Palette.terracotta)
+                    }
+                    .padding(.vertical, 4)
+                } else {
+                    LabeledContent("Compras", value: "\(stats.visits)")
+                    LabeledContent("Unidades por compra", value: average)
+                }
             }.listRowBackground(Color.white.opacity(0.75))
             if selectedStore == nil {
                 Section("Tiendas más visitadas") {
@@ -351,6 +362,18 @@ private struct PurchaseStatisticsView: View {
         .scrollContentBackground(.hidden).background(Palette.ivory)
         .navigationTitle("Estadísticas").navigationBarTitleDisplayMode(.inline)
     }
+    private func summaryMetric(_ label: String, value: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value).font(.system(.title2, design: .serif).weight(.semibold)).monospacedDigit()
+            Text(label).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(tint)
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label): \(value)")
+    }
+
     private func frequencyRow(_ value: PurchaseStatistics.Frequency, maximum: Int) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {

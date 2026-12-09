@@ -4,6 +4,9 @@ import MercadoCore
 @MainActor struct CatalogView: View {
     @Bindable var store: MercadoStore
     let isDemo: Bool
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var useGrid: Bool { widthClass == .regular && !textSize.isAccessibilitySize }
     @State private var search = ""
     @State private var selectedAisle: String?
     @State private var addRequest: AddRequest?
@@ -41,14 +44,30 @@ import MercadoCore
                 ForEach(filtered.aisles) { aisle in
                     ForEach(aisle.categories) { category in
                         Section {
-                            ForEach(category.items) { product in
-                                CatalogRow(product: product, category: category, color: Palette.aisle(aisle.label), store: store)
+                            if useGrid {
+                                // A single native List keeps navigation, search and scrolling in the same view hierarchy.
+                                ForEach(ProductPair.rows(category.items)) { pair in
+                                    HStack(alignment: .center, spacing: 12) {
+                                        gridCell(pair.first, category: category, aisle: aisle.label)
+                                        if let second = pair.second {
+                                            gridCell(second, category: category, aisle: aisle.label)
+                                        } else {
+                                            Color.clear.frame(maxWidth: .infinity).accessibilityHidden(true)
+                                        }
+                                    }
+                                    .listRowSeparator(.hidden)
+                                    .listRowBackground(Palette.ivory)
+                                }
+                            } else {
+                                ForEach(category.items) { product in
+                                    CatalogRow(product: product, category: category, color: Palette.aisle(aisle.label), store: store)
+                                }
                             }
                             Button {
                                 addRequest = AddRequest(categoryKey: category.key)
                             } label: {
                                 Label("Añadir producto", systemImage: "plus")
-                                    .font(.subheadline.weight(.medium)).frame(minHeight: 32)
+                                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                             }
                             .foregroundStyle(Palette.aisle(aisle.label))
                             .accessibilityIdentifier("add-\(category.key)")
@@ -89,6 +108,16 @@ import MercadoCore
             AddProductView(store: store, initialCategory: request.categoryKey, isDemo: isDemo)
         }
     }
+    private func gridCell(_ product: Product, category: Category, aisle: String) -> some View {
+        CatalogRow(product: product, category: category, color: Palette.aisle(aisle), store: store)
+            .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.76), in: RoundedRectangle(cornerRadius: 13))
+            .overlay {
+                RoundedRectangle(cornerRadius: 13).strokeBorder(Palette.aisle(aisle).opacity(0.20))
+                    .allowsHitTesting(false)
+            }
+    }
     private var aislePicker: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -113,6 +142,18 @@ import MercadoCore
     }
 }
 
+private struct ProductPair: Identifiable {
+    var id: Product.ID { first.id }
+    let first: Product
+    let second: Product?
+
+    static func rows(_ products: [Product]) -> [Self] {
+        stride(from: 0, to: products.count, by: 2).map { index in
+            Self(first: products[index], second: index + 1 < products.count ? products[index + 1] : nil)
+        }
+    }
+}
+
 private struct AddRequest: Identifiable {
     let id = UUID()
     let categoryKey: String
@@ -120,7 +161,7 @@ private struct AddRequest: Identifiable {
 
 @MainActor private struct CatalogRow: View {
     let product: Product
-    let category: MercadoCore.Category
+    let category: Category
     let color: Color
     @Bindable var store: MercadoStore
     var body: some View {
@@ -130,8 +171,8 @@ private struct AddRequest: Identifiable {
                     Image(systemName: store.contains(product.id) ? "checkmark.circle.fill" : "plus.circle")
                         .font(.title3).foregroundStyle(color)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(product.name).foregroundStyle(Palette.night)
-                        if let note = product.note { Text(note).font(.caption).foregroundStyle(Palette.muted) }
+                        Text(product.name).fixedSize(horizontal: false, vertical: true).foregroundStyle(Palette.night)
+                        if let note = product.note { Text(note).font(.caption).fixedSize(horizontal: false, vertical: true).foregroundStyle(Palette.muted) }
                     }
                     Spacer(minLength: 0)
                 }.frame(minHeight: 44).contentShape(Rectangle())

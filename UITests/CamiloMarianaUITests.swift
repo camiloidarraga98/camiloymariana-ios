@@ -1,9 +1,9 @@
 import XCTest
 
 @MainActor final class CamiloMarianaUITests: XCTestCase {
-    private func launch() -> XCUIApplication {
+    private func launch(extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["--demo", "--uitesting"]
+        app.launchArguments = ["--demo", "--uitesting"] + extra
         app.launch()
         XCTAssertTrue(app.staticTexts["demo-label"].waitForExistence(timeout: 10))
         return app
@@ -18,6 +18,31 @@ import XCTest
         XCTAssertTrue(app.staticTexts["1 comprados"].waitForExistence(timeout: 10))
         app.buttons["undo"].tap()
         XCTAssertTrue(app.staticTexts["1 pendientes"].waitForExistence(timeout: 10))
+    }
+    func testDuoCatalogUsesTwoColumnsInRegularWidth() {
+        let app = launch(extra: ["--catalog-regular"])
+        let first = app.buttons["product-arandanos"]
+        let second = app.buttons["product-manzanas"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue(second.exists)
+        XCTAssertGreaterThan(second.frame.minX, first.frame.minX + 40)
+        XCTAssertEqual(first.frame.midY, second.frame.midY, accuracy: 4)
+        first.tap()
+        app.tabBars.buttons["Mi lista"].tap()
+        XCTAssertTrue(app.buttons["shopping-arandanos"].waitForExistence(timeout: 10))
+    }
+    func testDuoCatalogRetainsRowsInCompactAndAccessibilityWidths() {
+        for arguments in [["--catalog-compact"], ["--catalog-regular", "--catalog-accessibility-text"]] {
+            let app = launch(extra: arguments)
+            let first = app.buttons["product-arandanos"]
+            let second = app.buttons["product-manzanas"]
+            XCTAssertTrue(first.waitForExistence(timeout: 10))
+            if !second.isHittable { app.swipeUp() }
+            XCTAssertTrue(second.exists)
+            XCTAssertGreaterThan(second.frame.midY, first.frame.midY + 20)
+            XCTAssertEqual(first.frame.minX, second.frame.minX, accuracy: 4)
+            app.terminate()
+        }
     }
     func testSearchAndAisles() async {
         let app = launch()

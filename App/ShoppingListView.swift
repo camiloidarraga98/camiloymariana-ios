@@ -18,10 +18,16 @@ import MercadoCore
         List {
             Section {
                 BrandHeader(subtitle: "Lo que hace falta, a mano")
-                HStack {
-                    Text("\(store.pendingCount) pendientes").foregroundStyle(Palette.olive)
-                    Spacer()
-                    Text("\(store.boughtCount) comprados").foregroundStyle(Palette.muted)
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        pendingLabel.fixedSize()
+                        Spacer(minLength: 10)
+                        boughtLabel.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        pendingLabel
+                        boughtLabel
+                    }
                 }.font(.subheadline)
                 if !store.entries.isEmpty {
                     ProgressView(value: Double(store.boughtCount), total: Double(store.entries.count))
@@ -60,6 +66,12 @@ import MercadoCore
         }
         .toolbarBackground(Palette.ivory, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+    }
+    private var pendingLabel: some View {
+        Text("\(store.pendingCount) pendientes").foregroundStyle(Palette.olive)
+    }
+    private var boughtLabel: some View {
+        Text("\(store.boughtCount) comprados").foregroundStyle(Palette.muted)
     }
     @ViewBuilder private func shoppingSection(_ title: String, entries: [ShoppingEntry]) -> some View {
         if !entries.isEmpty {
