@@ -108,7 +108,7 @@ import MercadoCore
             AddProductView(store: store, initialCategory: request.categoryKey, isDemo: isDemo)
         }
     }
-    private func gridCell(_ product: Product, category: Category, aisle: String) -> some View {
+    private func gridCell(_ product: Product, category: MercadoCore.Category, aisle: String) -> some View {
         CatalogRow(product: product, category: category, color: Palette.aisle(aisle), store: store)
             .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -161,7 +161,7 @@ private struct AddRequest: Identifiable {
 
 @MainActor private struct CatalogRow: View {
     let product: Product
-    let category: Category
+    let category: MercadoCore.Category
     let color: Color
     @Bindable var store: MercadoStore
     var body: some View {
