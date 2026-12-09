@@ -90,21 +90,27 @@ final class CarullaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
 
             ForEach(CarullaReminderDay.allCases) { day in
                 Section {
-                    HStack {
-                        Text(day.category).accessibilityHidden(true)
-                        Spacer()
-                        Toggle(day.category, isOn: Binding {
-                            reminders.preferences[day].enabled
-                        } set: { value in
-                            Task { await reminders.setEnabled(value, day: day) }
-                        })
-                        .labelsHidden()
-                        .fixedSize()
-                        .tint(Palette.olive)
-                        .accessibilityLabel(day.category)
-                        .accessibilityIdentifier("carulla-toggle-\(day.id)")
-                        .disabled(reminders.busy || !reminders.storageAvailable)
+                    let enabled = reminders.preferences[day].enabled
+                    Button {
+                        Task { await reminders.setEnabled(!enabled, day: day) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text(day.category).foregroundStyle(Palette.night)
+                            Spacer(minLength: 8)
+                            Image(systemName: enabled ? "checkmark.circle.fill" : "circle")
+                                .font(.title3)
+                                .foregroundStyle(enabled ? Palette.olive : Palette.muted)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(day.category)
+                    .accessibilityValue(enabled ? "Activado" : "Desactivado")
+                    .accessibilityHint(enabled ? "Desactiva este aviso" : "Activa este aviso")
+                    .accessibilityIdentifier("carulla-toggle-\(day.id)")
+                    .disabled(reminders.busy || !reminders.storageAvailable)
                     Button { editing = day } label: {
                         LabeledContent("Hora en Colombia") {
                             Text(timeText(reminders.preferences[day].time))
