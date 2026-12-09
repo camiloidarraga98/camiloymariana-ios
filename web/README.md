@@ -41,7 +41,21 @@ El catálogo es público y editable sin contraseña por decisión del usuario. M
 
 La producción usa el binding D1 `DB`, tabla `catalog_changes`. No se copió ninguna fila de esa base a este repositorio. Preservar sus datos y el catálogo de cambios al publicar. Para probar escrituras, usar exclusivamente la DB local.
 
-## Publicación
+## Ensayo en Cloudflare Workers
+
+La rama `web/cloudflare-ensayo` incluye el cambio del buscador y una configuración para el Worker de prueba `camiloymariana-mercado-ensayo`. El destino es su dirección de `workers.dev`. El Worker sirve tanto el HTML como la API desde `dist/server/index.js`.
+
+La fuente de partida es la versión 7 de Sites identificada en [SOURCE_SITE.json](SOURCE_SITE.json). El propietario confirmó dos lecturas completas de `catalog_changes` con cero filas el 9 de diciembre de 2026. Para reproducir ese estado basta el [esquema SQL](drizzle/0000_shared_catalog.sql) sobre una D1 nueva. El catálogo base ya viene incluido en el Worker.
+
+**Preparar la D1 de ensayo.** En la cuenta de Cloudflare de destino, crear una base D1 nueva llamada `camiloymariana-mercado-ensayo`. Antes de cualquier operación remota, cotejar la cuenta y el UUID de esa base y registrar su UUID en el campo `database_id` del binding `DB` de [wrangler.ensayo.jsonc](wrangler.ensayo.jsonc). Si el nombre ya está ocupado, aclarar qué recurso es antes de usarlo. Aplicar el SQL anterior a esa base nueva desde su consola y comprobar `SELECT COUNT(*) FROM catalog_changes;`. Para el ensayo inicial, el resultado esperado es cero.
+
+**Conectar el repositorio privado.** En Workers Builds, seleccionar este repositorio, la rama `web/cloudflare-ensayo`, el directorio raíz `web/` y el nombre de Worker `camiloymariana-mercado-ensayo`. Comprobar primero los límites del plan. Como comprobación de build usar `node worker/build.mjs && node --test worker/test.mjs`. Para el despliegue de ensayo usar `npx wrangler@4.172.1 deploy --config wrangler.ensayo.jsonc`. Esta configuración se selecciona explícitamente y solo declara el destino `workers.dev`. Esa URL es pública y sus escrituras usan la D1 de ensayo.
+
+**Verificar.** En la URL devuelta por Cloudflare, comprobar el texto «Buscar producto, p. ej. limón», que la búsqueda de `limon` encuentra «Limón» y que `GET /api/catalog` coincide con el catálogo esperado (IDs, claves de categoría, notas y orden). Usar la base local en memoria para las pruebas de escritura.
+
+**Antes de conectar el dominio.** Reconfirmar el commit vigente de Sites y las filas de producción justo antes del corte. Coordinar las escrituras durante el traspaso para recoger los últimos cambios. Si aparecen filas, conservarlas todas, incluidas las ocultas, y validar la copia antes de dirigir tráfico a Cloudflare. Mantener Sites disponible para poder volver atrás y reconciliar cualquier escritura recibida después del cambio. El registro del dominio puede seguir en GoDaddy.
+
+## Publicación en Sites
 
 El sitio continúa alojado en Sites, con el Project ID de `.openai/hosting.json` y el dominio/SSL actuales. Este repositorio no cambia el alojamiento y **un push a GitHub no publica el sitio**. No hay un workflow de despliegue automático.
 
