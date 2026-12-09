@@ -120,7 +120,7 @@ private struct AddRequest: Identifiable {
 
 @MainActor private struct CatalogRow: View {
     let product: Product
-    let category: Category
+    let category: MercadoCore.Category
     let color: Color
     @Bindable var store: MercadoStore
     var body: some View {
