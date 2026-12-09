@@ -9,6 +9,7 @@
     {
       "binding": "DB",
       "database_name": "camiloymariana-mercado-ensayo",
+      "database_id": "90ff5849-ac96-4998-94c8-b9cb1538ce08",
       "migrations_dir": "drizzle"
     }
   ]
