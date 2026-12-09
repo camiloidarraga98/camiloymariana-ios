@@ -85,9 +85,16 @@ import XCTest
         XCTAssertTrue(fruits.waitForExistence(timeout: 10))
         XCTAssertEqual(fruits.value as? String, "0")
         XCTAssertEqual(meats.value as? String, "0")
-        fruits.tap()
-        let isOn = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: fruits)
-        XCTAssertEqual(XCTWaiter.wait(for: [isOn], timeout: 8), .completed)
+        let canTap = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            fruits.isEnabled && fruits.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [canTap], timeout: 8), .completed, "El switch del martes no estaba listo.")
+        // Tap the physical switch, not the middle of the settings row.
+        fruits.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let isOn = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            (fruits.value as? String) == "1"
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [isOn], timeout: 8), .completed, "Estado del martes: \(String(describing: fruits.value)).")
         XCTAssertEqual(meats.value as? String, "0")
         app.buttons["carulla-time-tuesday"].tap()
         XCTAssertTrue(app.buttons["carulla-time-save"].waitForExistence(timeout: 8))
