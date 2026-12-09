@@ -90,14 +90,21 @@ final class CarullaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
 
             ForEach(CarullaReminderDay.allCases) { day in
                 Section {
-                    Toggle(day.category, isOn: Binding {
-                        reminders.preferences[day].enabled
-                    } set: { value in
-                        Task { await reminders.setEnabled(value, day: day) }
-                    })
-                    .tint(Palette.olive)
-                    .accessibilityIdentifier("carulla-toggle-\(day.id)")
-                    .disabled(reminders.busy || !reminders.storageAvailable)
+                    HStack {
+                        Text(day.category).accessibilityHidden(true)
+                        Spacer()
+                        Toggle(day.category, isOn: Binding {
+                            reminders.preferences[day].enabled
+                        } set: { value in
+                            Task { await reminders.setEnabled(value, day: day) }
+                        })
+                        .labelsHidden()
+                        .fixedSize()
+                        .tint(Palette.olive)
+                        .accessibilityLabel(day.category)
+                        .accessibilityIdentifier("carulla-toggle-\(day.id)")
+                        .disabled(reminders.busy || !reminders.storageAvailable)
+                    }
                     Button { editing = day } label: {
                         LabeledContent("Hora en Colombia") {
                             Text(timeText(reminders.preferences[day].time))
