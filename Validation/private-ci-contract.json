@@ -1,0 +1,20 @@
+{
+  "status": "PASS",
+  "workflows": [
+    {
+      "path": ".github/workflows/ios-private-checks.yml",
+      "trigger": "manual only",
+      "runner": "macos-15",
+      "default_compute_confirmation": false
+    },
+    {
+      "path": ".github/workflows/testflight-internal-manual.yml",
+      "trigger": "manual only",
+      "runner": "macos-15",
+      "default_compute_confirmation": false
+    }
+  ],
+  "runs_started": 0,
+  "signature_operations": 0,
+  "uploads_to_Apple": 0
+}

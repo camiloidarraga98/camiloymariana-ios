@@ -1,0 +1,22 @@
+{
+  "source_packaging": "PASS",
+  "bundle_id": "co.camiloymariana.mercado.private",
+  "team_id": "AYHVYN8BJF",
+  "version": "0.1.0",
+  "build": "1",
+  "icon": "1024x1024 RGB PNG, no alpha",
+  "release_transport": "HTTPS, no localhost exception",
+  "protected_permissions": [],
+  "privacy_manifest": "included",
+  "archive_scheme": "CamiloMariana TestFlight / Release",
+  "distribution": "internal TestFlight only",
+  "native_ios_build": "PENDING",
+  "signed_archive": "PENDING",
+  "upload": "PENDING",
+  "processing": "PENDING",
+  "app_store_connect_app_id": null,
+  "remote_repository": null
+}
+Pendiente: una vía macOS con Xcode 26+ y SDK iOS 26+ para la beta.
+
+Native compilation was not started: the available cloud computer is Linux.

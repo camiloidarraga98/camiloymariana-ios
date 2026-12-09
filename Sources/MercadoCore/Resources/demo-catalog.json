@@ -1,0 +1,111 @@
+{
+  "aisles": [
+    {
+      "label": "Alimentos",
+      "categories": [
+        {
+          "key": "0:0",
+          "label": "Frutas y verduras",
+          "items": [
+            [
+              "arandanos",
+              "Arándanos"
+            ],
+            [
+              "manzanas",
+              "Manzanas"
+            ],
+            [
+              "limon",
+              "Limón"
+            ],
+            [
+              "zanahoria",
+              "Zanahoria"
+            ]
+          ]
+        },
+        {
+          "key": "0:2",
+          "label": "Lácteos y huevos",
+          "items": [
+            [
+              "leche",
+              "Leche"
+            ],
+            [
+              "huevos",
+              "Huevos"
+            ],
+            [
+              "yogurt-griego",
+              "Yogurt griego",
+              "Natural, sin azúcar"
+            ]
+          ]
+        },
+        {
+          "key": "0:5",
+          "label": "Granos, pastas y conservas",
+          "items": [
+            [
+              "arroz",
+              "Arroz"
+            ],
+            [
+              "pasta",
+              "Pasta"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Hogar y cuidado",
+      "categories": [
+        {
+          "key": "1:0",
+          "label": "Cuidado personal",
+          "items": [
+            [
+              "jabon-manos",
+              "Jabón de manos"
+            ],
+            [
+              "papel-higienico",
+              "Papel higiénico"
+            ]
+          ]
+        },
+        {
+          "key": "1:1",
+          "label": "Lavandería",
+          "items": [
+            [
+              "jabon-ropa",
+              "Jabón para ropa"
+            ],
+            [
+              "suavizante",
+              "Suavizante"
+            ]
+          ]
+        },
+        {
+          "key": "1:2",
+          "label": "Limpieza del hogar",
+          "items": [
+            [
+              "jabon-lavaplatos",
+              "Jabón lavaplatos"
+            ],
+            [
+              "vinagre-limpieza",
+              "Vinagre de limpieza"
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

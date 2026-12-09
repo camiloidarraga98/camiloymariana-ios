@@ -1,0 +1,2 @@
+Pendiente: ejecutar en un Mac con Xcode y un simulador iOS 17 o posterior.
+Expected exit code: 2 (Xcode unavailable on Linux).

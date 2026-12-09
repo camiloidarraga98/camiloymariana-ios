@@ -1,0 +1,13 @@
+{
+  "aisles" : [
+    "Alimentos",
+    "Hogar y cuidado"
+  ],
+  "categories" : 14,
+  "checked_at" : "2026-12-08T23:33:34Z",
+  "endpoint" : "https:\/\/camiloymariana.co\/api\/catalog",
+  "mode" : "live GET only",
+  "products" : 118,
+  "valid" : true,
+  "writes" : 0
+}

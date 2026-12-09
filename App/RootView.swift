@@ -1,0 +1,71 @@
+import SwiftUI
+import MercadoCore
+
+enum AppTab: Hashable { case catalog, list }
+
+@MainActor struct RootView: View {
+    @Bindable var store: MercadoStore
+    let isDemo: Bool
+    @State private var tab = AppTab.catalog
+    @Environment(\.scenePhase) private var phase
+    var body: some View {
+        TabView(selection: $tab) {
+            NavigationStack {
+                CatalogView(store: store, isDemo: isDemo)
+                    .safeAreaInset(edge: .bottom) { UndoBanner(store: store) }
+            }
+            .tabItem { Label("Catálogo", systemImage: "square.grid.2x2") }
+            .tag(AppTab.catalog)
+            NavigationStack {
+                ShoppingListView(store: store) { tab = .catalog }
+                    .safeAreaInset(edge: .bottom) { UndoBanner(store: store) }
+            }
+            .tabItem { Label("Mi lista", systemImage: "checklist") }
+            .badge(store.pendingCount)
+            .tag(AppTab.list)
+        }
+        .tint(Palette.night)
+        .task { if !store.hasLoaded { await store.refresh() } }
+        .onChange(of: phase) { _, newPhase in
+            if newPhase == .active { Task { await store.refresh() } }
+        }
+        .alert("No pudimos completar la acción", isPresented: Binding(
+            get: { store.errorMessage != nil },
+            set: { if !$0 { store.errorMessage = nil } }
+        )) {
+            Button("Entendido") { store.errorMessage = nil }
+        } message: { Text(store.errorMessage ?? "") }
+    }
+}
+
+@MainActor struct UndoBanner: View {
+    @Bindable var store: MercadoStore
+    var body: some View {
+        if let notice = store.notice {
+            HStack(spacing: 8) {
+                Text(notice).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("notice")
+                Spacer(minLength: 0)
+                if store.canUndo {
+                    Button("Deshacer") { Task { await store.undo() } }
+                        .font(.footnote.bold())
+                        .disabled(store.isMutating || store.isLoading)
+                        .accessibilityIdentifier("undo")
+                        .frame(minHeight: 44)
+                }
+                Button { store.dismissNotice() } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Cerrar aviso")
+                .disabled(store.isMutating)
+            }
+            .foregroundStyle(.white)
+            .tint(.white)
+            .padding(.leading, 16)
+            .background(Palette.night, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .accessibilityElement(children: .contain)
+        }
+    }
+}

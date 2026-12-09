@@ -1,0 +1,20 @@
+{
+  "displayName": "Camilo y Mariana",
+  "bundleIdentifier": "co.camiloymariana.mercado.private",
+  "teamID": "AYHVYN8BJF",
+  "teamVerification": "Coordinador verificó Camilo Idarraga en Apple Developer/App Store Connect, 2026-12-09",
+  "marketingVersion": "0.1.0",
+  "buildNumber": "1",
+  "scheme": "CamiloMariana TestFlight",
+  "configuration": "Release",
+  "minimumIOS": "17.0",
+  "minimumUploadXcode": "26",
+  "minimumUploadSDK": "26.0",
+  "appStoreConnectAppID": null,
+  "distribution": "TestFlight internal only",
+  "repository": "https://github.com/camiloidarraga98/camiloymariana-ios",
+  "iosBuild": "pending",
+  "signedArchive": "pending",
+  "upload": "pending",
+  "appleProcessing": "pending"
+}

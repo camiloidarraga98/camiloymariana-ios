@@ -1,0 +1,2 @@
+PASS: Swift frontend syntax parsing of App/*.swift and UITests/*.swift.
+Native Apple SDK type checking, linking and UI execution remain pending.

@@ -1,0 +1,31 @@
+# Aceptación: catálogo compartido, dos clientes
+
+## Comprobado en cloud
+
+`SharedCatalogAcceptanceTests.swift` construye dos clientes independientes sobre un servidor HTTP mock compartido. El cliente iPhone usa `MercadoStore` y el cliente API real; el cliente web de contrato envía las peticiones JSON de la web. No se ejecuta la interfaz SwiftUI ni el JavaScript del sitio público en estas pruebas.
+
+1. iPhone añade en `1:2`, categoría de Hogar. El otro cliente lo lee.
+2. iPhone invoca la acción que usa ··· → Quitar del catálogo. El otro cliente deja de verlo.
+3. iPhone invoca Deshacer. Ambos leen el mismo ID en la misma categoría.
+4. El cliente web de contrato añade, quita y restaura; iPhone actualiza tras cada cambio y verifica el mismo ID/categoría.
+
+`python3 Tools/check_local_api.py` repite por HTTP real ambos sentidos contra el servidor local descartable, y comprueba que se sirve la web de prueba. Todas las escrituras de estas pruebas son locales.
+
+## Pendiente visual en Xcode: recorrido exacto
+
+Este recorrido requiere un Mac y un simulador iPhone. No se ejecutó en Linux.
+
+1. Desde la raíz del proyecto, inicia `python3 Tools/mock_api.py`. Debe indicar `http://localhost:8765`. Solo escucha en loopback y conserva datos en memoria; detenerlo descarta el catálogo de prueba.
+2. Abre esa dirección en un navegador del mismo Mac. Es un banco de prueba local, no la web pública. Muestra IDs y claves para comprobar identidad y categoría.
+3. Abre `CamiloMariana.xcodeproj`, elige **CamiloMariana Local** y un simulador iPhone. La app debe mostrar Modo demo. El esquema incluye `--local-api http://localhost:8765`; el argumento solo funciona en Debug y solo permite localhost. No uses un iPhone físico para este recorrido: su localhost no es el Mac.
+4. En iPhone: Catálogo → Hogar → Añadir producto. Escribe **Esponja de prueba local** y elige **Hogar · Limpieza del hogar**. Toca Añadir.
+5. En navegador local: Actualizar catálogo. Comprueba el nombre bajo Limpieza del hogar; anota su ID y categoría `1:2`.
+6. En iPhone: busca el producto, abre ··· → Quitar del catálogo. Actualiza el navegador: el producto debe desaparecer.
+7. En iPhone: toca Deshacer en el aviso. Actualiza el navegador: debe aparecer con el ID anotado y la categoría `1:2`.
+8. En navegador local: añade **Bolsa de prueba local**, seleccionando Hogar · Limpieza del hogar. En iPhone, limpia la búsqueda y desliza para actualizar: debe aparecer en esa categoría.
+9. En navegador local: ··· → Quitar del catálogo del nuevo producto. Actualiza iPhone: debe desaparecer. Pulsa Deshacer en navegador y actualiza iPhone: debe volver. El navegador debe conservar el ID y `1:2`.
+10. En iPhone: añade un producto a Mi lista, cambia cantidad a 2 y márcalo comprado. Cierra y relanza la app sin detener el servidor. La lista debe conservar cantidad y estado. La lista no se comparte con el navegador.
+11. Comprueba Catálogo/Mi lista, búsqueda sin tildes, filtro de ambos pasillos, categorías vacías con Añadir, menú discreto de 44 pt y aviso Deshacer. Revisa texto grande y VoiceOver en un iPhone pequeño y otro de pantalla mayor.
+12. Detén el servidor local y actualiza el catálogo: debe mostrar error de conexión sin simular éxito. Mi lista debe seguir accesible. Reinicia el servidor para recuperar el fixture; no pruebes este fallo escribiendo en producción.
+
+La revisión del menú y del formulario corresponde al simulador; los invariantes de sincronización, identidad y categoría ya están cubiertos por los clientes de contrato. `bash Tools/check-ios.sh` compila el target de aplicación y ejecuta tres pruebas UI en Demo. Estas pruebas están preparadas, pero no se han ejecutado en este entorno.

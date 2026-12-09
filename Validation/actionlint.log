@@ -1,0 +1,2 @@
+PASS: actionlint v1.7.7, both manual workflow files; shellcheck/pyflakes integrations disabled.
+Static validation only; no GitHub Actions run was started.

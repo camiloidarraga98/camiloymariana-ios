@@ -1,0 +1,63 @@
+name: Camilo y Mariana · iOS privado sin firma
+
+on:
+  workflow_dispatch:
+    inputs:
+      included_compute_confirmed:
+        description: Confirmo cupo incluido disponible y ejecución autorizada sin cargos adicionales
+        required: true
+        type: boolean
+        default: false
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cm-private-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ios_checks:
+    name: iOS sin firma
+    if: ${{ github.event.repository.private && github.repository_owner == 'camiloidarraga98' && inputs.included_compute_confirmed }}
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - name: Obtener este repositorio privado
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Seleccionar Xcode estable 26+ y SDK compatible
+        run: python3 Tools/select_xcode.py --github-env "$GITHUB_ENV"
+      - name: Verificar fuentes de beta y herramienta Apple
+        run: |
+          mkdir -p build/ci
+          python3 Tools/check_beta.py | tee build/ci/source-packaging.json
+          python3 Tools/check_apple_toolchain.py | tee build/ci/xcode-version.log
+      - name: Probar herramientas locales de CI
+        run: python3 -m unittest discover -s Tests/ToolsTests -v
+      - name: Probar núcleo con mocks
+        run: |
+          set -euo pipefail
+          swift test --jobs 2 --scratch-path build/ci/swift-core 2>&1 | tee build/ci/swift-core.log
+      - name: Compilar Release iOS sin firma
+        run: bash Tools/build-beta-check.sh
+      - name: Ejecutar interfaz Demo en simulador aislado
+        run: bash Tools/check-ios.sh
+      - name: Conservar solo diagnósticos privados
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cm-ios-checks-${{ github.run_id }}
+          retention-days: 1
+          compression-level: 9
+          if-no-files-found: warn
+          path: |
+            build/ci/*.log
+            build/ci/*.json
+            build/ci/ios-ui.xcresult
+            build/beta/*.log

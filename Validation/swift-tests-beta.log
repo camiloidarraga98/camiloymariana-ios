@@ -1,0 +1,77 @@
+[0/1] Planning build
+Building for debugging...
+[0/3] Write swift-version-2646801A04E6E6C7.txt
+Build complete! (0.27s)
+Test Suite 'All tests' started at 2026-12-08 19:11:33.269
+Test Suite 'debug.xctest' started at 2026-12-08 19:11:33.283
+Test Suite 'CatalogAPITests' started at 2026-12-08 19:11:33.283
+Test Case 'CatalogAPITests.testHTMLFallbackIsNotMistakenForWorkingAPI' started at 2026-12-08 19:11:33.283
+Test Case 'CatalogAPITests.testHTMLFallbackIsNotMistakenForWorkingAPI' passed (0.003 seconds)
+Test Case 'CatalogAPITests.testHTMLMutationResponseDoesNotPretendSuccess' started at 2026-12-08 19:11:33.286
+Test Case 'CatalogAPITests.testHTMLMutationResponseDoesNotPretendSuccess' passed (0.001 seconds)
+Test Case 'CatalogAPITests.testHTTPFailureIsReportedAndMutationIsNotRetried' started at 2026-12-08 19:11:33.286
+Test Case 'CatalogAPITests.testHTTPFailureIsReportedAndMutationIsNotRetried' passed (0.001 seconds)
+Test Case 'CatalogAPITests.testInvalidNameNeverSendsRequest' started at 2026-12-08 19:11:33.288
+Test Case 'CatalogAPITests.testInvalidNameNeverSendsRequest' passed (0.0 seconds)
+Test Case 'CatalogAPITests.testMutationVerbsPathsAndJSONBody' started at 2026-12-08 19:11:33.288
+Test Case 'CatalogAPITests.testMutationVerbsPathsAndJSONBody' passed (0.001 seconds)
+Test Case 'CatalogAPITests.testOfflineErrorPropagatesWithoutRetry' started at 2026-12-08 19:11:33.289
+Test Case 'CatalogAPITests.testOfflineErrorPropagatesWithoutRetry' passed (0.001 seconds)
+Test Case 'CatalogAPITests.testReadUsesSameDomainAndTupleContract' started at 2026-12-08 19:11:33.289
+Test Case 'CatalogAPITests.testReadUsesSameDomainAndTupleContract' passed (0.003 seconds)
+Test Suite 'CatalogAPITests' passed at 2026-12-08 19:11:33.292
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.009 (0.009) seconds
+Test Suite 'CatalogModelTests' started at 2026-12-08 19:11:33.292
+Test Case 'CatalogModelTests.testDecodesSharedTupleContractAndRoundTrips' started at 2026-12-08 19:11:33.292
+Test Case 'CatalogModelTests.testDecodesSharedTupleContractAndRoundTrips' passed (0.0 seconds)
+Test Case 'CatalogModelTests.testEmptyCategoryRemainsVisibleForAdding' started at 2026-12-08 19:11:33.292
+Test Case 'CatalogModelTests.testEmptyCategoryRemainsVisibleForAdding' passed (0.001 seconds)
+Test Case 'CatalogModelTests.testRejectsDuplicateIDsAndCategoryKeys' started at 2026-12-08 19:11:33.293
+Test Case 'CatalogModelTests.testRejectsDuplicateIDsAndCategoryKeys' passed (0.001 seconds)
+Test Case 'CatalogModelTests.testRejectsMalformedTuples' started at 2026-12-08 19:11:33.294
+Test Case 'CatalogModelTests.testRejectsMalformedTuples' passed (0.0 seconds)
+Test Case 'CatalogModelTests.testSearchIgnoresCaseAndAccentsAndFindsNotesAndCategory' started at 2026-12-08 19:11:33.295
+Test Case 'CatalogModelTests.testSearchIgnoresCaseAndAccentsAndFindsNotesAndCategory' passed (0.001 seconds)
+Test Suite 'CatalogModelTests' passed at 2026-12-08 19:11:33.296
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+Test Suite 'MercadoStoreTests' started at 2026-12-08 19:11:33.296
+Test Case 'MercadoStoreTests.testConcurrentAddIsSerialized' started at 2026-12-08 19:11:33.296
+Test Case 'MercadoStoreTests.testConcurrentAddIsSerialized' passed (0.002 seconds)
+Test Case 'MercadoStoreTests.testCreateRefetchesAuthoritativeCatalog' started at 2026-12-08 19:11:33.298
+Test Case 'MercadoStoreTests.testCreateRefetchesAuthoritativeCatalog' passed (0.002 seconds)
+Test Case 'MercadoStoreTests.testDemoMutationsAreIsolatedBetweenInstances' started at 2026-12-08 19:11:33.300
+Test Case 'MercadoStoreTests.testDemoMutationsAreIsolatedBetweenInstances' passed (0.001 seconds)
+Test Case 'MercadoStoreTests.testFailedMutationReconcilesOnceAndDoesNotPretendSuccess' started at 2026-12-08 19:11:33.301
+Test Case 'MercadoStoreTests.testFailedMutationReconcilesOnceAndDoesNotPretendSuccess' passed (0.001 seconds)
+Test Case 'MercadoStoreTests.testFileStorageRoundTripAndCorruptionDoesNotOverwriteData' started at 2026-12-08 19:11:33.302
+Test Case 'MercadoStoreTests.testFileStorageRoundTripAndCorruptionDoesNotOverwriteData' passed (0.002 seconds)
+Test Case 'MercadoStoreTests.testHideAndUndoUseAPIWhileShoppingSnapshotSurvives' started at 2026-12-08 19:11:33.304
+Test Case 'MercadoStoreTests.testHideAndUndoUseAPIWhileShoppingSnapshotSurvives' passed (0.001 seconds)
+Test Case 'MercadoStoreTests.testInvalidCategoryDoesNotWrite' started at 2026-12-08 19:11:33.305
+Test Case 'MercadoStoreTests.testInvalidCategoryDoesNotWrite' passed (0.002 seconds)
+Test Case 'MercadoStoreTests.testLocalListPersistsQuantityBoughtRemovalAndUndoWithoutNetwork' started at 2026-12-08 19:11:33.307
+Test Case 'MercadoStoreTests.testLocalListPersistsQuantityBoughtRemovalAndUndoWithoutNetwork' passed (0.001 seconds)
+Test Case 'MercadoStoreTests.testObservationNotifiesTheUIWhenListChanges' started at 2026-12-08 19:11:33.307
+Test Case 'MercadoStoreTests.testObservationNotifiesTheUIWhenListChanges' passed (0.002 seconds)
+Test Case 'MercadoStoreTests.testQuantityBoundsAndToggleRemoval' started at 2026-12-08 19:11:33.309
+Test Case 'MercadoStoreTests.testQuantityBoundsAndToggleRemoval' passed (0.001 seconds)
+Test Case 'MercadoStoreTests.testStorageFailureDoesNotChangeVisibleList' started at 2026-12-08 19:11:33.310
+Test Case 'MercadoStoreTests.testStorageFailureDoesNotChangeVisibleList' passed (0.001 seconds)
+Test Case 'MercadoStoreTests.testSuccessfulWriteWithFailedRefreshDoesNotResubmit' started at 2026-12-08 19:11:33.311
+Test Case 'MercadoStoreTests.testSuccessfulWriteWithFailedRefreshDoesNotResubmit' passed (0.001 seconds)
+Test Suite 'MercadoStoreTests' passed at 2026-12-08 19:11:33.312
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.016 (0.016) seconds
+Test Suite 'SharedCatalogAcceptanceTests' started at 2026-12-08 19:11:33.312
+Test Case 'SharedCatalogAcceptanceTests.testIPhoneToWebAddInHogarHideFromMenuAndUndoPreservesIDAndCategory' started at 2026-12-08 19:11:33.312
+Test Case 'SharedCatalogAcceptanceTests.testIPhoneToWebAddInHogarHideFromMenuAndUndoPreservesIDAndCategory' passed (0.004 seconds)
+Test Case 'SharedCatalogAcceptanceTests.testWebToIPhoneAddHideAndRestorePreservesIDAndCategory' started at 2026-12-08 19:11:33.316
+Test Case 'SharedCatalogAcceptanceTests.testWebToIPhoneAddHideAndRestorePreservesIDAndCategory' passed (0.003 seconds)
+Test Suite 'SharedCatalogAcceptanceTests' passed at 2026-12-08 19:11:33.320
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.007 (0.007) seconds
+Test Suite 'debug.xctest' passed at 2026-12-08 19:11:33.320
+	 Executed 26 tests, with 0 failures (0 unexpected) in 0.036 (0.036) seconds
+Test Suite 'All tests' passed at 2026-12-08 19:11:33.320
+	 Executed 26 tests, with 0 failures (0 unexpected) in 0.036 (0.036) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.0.3 (18c42c19cac3faf)
+✔ Test run with 0 tests passed after 0.001 seconds.

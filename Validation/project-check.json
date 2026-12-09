@@ -1,0 +1,15 @@
+{
+  "project": "CamiloMariana.xcodeproj",
+  "parsed_objects": 47,
+  "app_sources": 6,
+  "schemes": [
+    "CamiloMariana Demo",
+    "CamiloMariana Local",
+    "CamiloMariana TestFlight",
+    "CamiloMariana"
+  ],
+  "source_membership": "PASS",
+  "references": "PASS",
+  "plist": "PASS",
+  "ios_build": "PENDING: requires Xcode and Apple SDK"
+}

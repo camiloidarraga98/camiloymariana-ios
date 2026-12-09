@@ -1,0 +1,2 @@
+PASS: swiftc -frontend -parse App/*.swift UITests/*.swift
+Syntax only; SwiftUI type checking and iOS linking require Xcode.

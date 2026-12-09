@@ -1,0 +1,14 @@
+testRejectsXcodeWithMissingUploadSDK (test_ci_tools.AppleSelectionTests.testRejectsXcodeWithMissingUploadSDK) ... ok
+testSelectsAnInstalledIPhoneRuntimeNotNewerThanSDK (test_ci_tools.AppleSelectionTests.testSelectsAnInstalledIPhoneRuntimeNotNewerThanSDK) ... ok
+testSelectsStableXcodeWithCompatibleSDK (test_ci_tools.AppleSelectionTests.testSelectsStableXcodeWithCompatibleSDK) ... ok
+testUnavailableOrNonIPhoneSimulatorDoesNotPass (test_ci_tools.AppleSelectionTests.testUnavailableOrNonIPhoneSimulatorDoesNotPass) ... ok
+testAcceptsOnlyTheExactAppStoreProfile (test_ci_tools.InternalSigningTests.testAcceptsOnlyTheExactAppStoreProfile) ... ok
+testRejectsAnotherBundleTeamOrWildcard (test_ci_tools.InternalSigningTests.testRejectsAnotherBundleTeamOrWildcard) ... ok
+testRejectsExpiredDevelopmentAdHocAndEnterpriseProfiles (test_ci_tools.InternalSigningTests.testRejectsExpiredDevelopmentAdHocAndEnterpriseProfiles) ... ok
+testRejectsAnotherWorkflowOrPublicRepository (test_ci_tools.PriorChecksTests.testRejectsAnotherWorkflowOrPublicRepository) ... ok
+testRequiresARealSuccessfulJobForSamePrivateCommit (test_ci_tools.PriorChecksTests.testRequiresARealSuccessfulJobForSamePrivateCommit) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.002s
+
+OK

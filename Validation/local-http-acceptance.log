@@ -1,0 +1,3 @@
+iPhone→web: añadir en Hogar, leer, quitar y deshacer conservan ID/categoría: PASS
+web→iPhone: añadir en Hogar, leer, quitar y deshacer conservan ID/categoría: PASS
+Interfaz web de prueba servida: PASS. Escrituras a producción: 0
