@@ -78,6 +78,8 @@ def main():
     private.chmod(0o700)
     keychain = private / "cm-signing.keychain-db"
     installed_profile = None
+    project_file = root / "CamiloMariana.xcodeproj/project.pbxproj"
+    project_original = None
     keychain_created = False
     search_changed = False
     try:
@@ -108,7 +110,21 @@ def main():
         shutil.copyfile(profile_file, candidate)
         installed_profile = candidate; candidate.chmod(0o600)
         archive = output / "CamiloMariana.xcarchive"
-        run(["xcodebuild", "-project", "CamiloMariana.xcodeproj", "-scheme", "CamiloMariana TestFlight", "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", str(archive), "-derivedDataPath", "build/distribution/DerivedData", "archive", "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM=" + TEAM, "CODE_SIGN_IDENTITY=" + fingerprint, "PROVISIONING_PROFILE_SPECIFIER=" + profile_id, "CURRENT_PROJECT_VERSION=" + build_number, "OTHER_CODE_SIGN_FLAGS=--keychain " + str(keychain)], "Archive firmado", "archive.log")
+        project_original = project_file.read_text()
+        lines = project_original.splitlines(keepends=True)
+        target_matches = [
+            i for i, line in enumerate(lines)
+            if 'name = Release;' in line and 'PRODUCT_BUNDLE_IDENTIFIER = ' + BUNDLE + ';' in line
+        ]
+        if len(target_matches) != 1:
+            raise ValueError("No se encontró una sola configuración Release de la app.")
+        index = target_matches[0]
+        line = lines[index]
+        assert 'CODE_SIGN_STYLE = Automatic;' in line
+        lines[index] = line.replace('CODE_SIGN_STYLE = Automatic;',
+          f'CODE_SIGN_STYLE = Manual; CODE_SIGN_IDENTITY = "{fingerprint}"; PROVISIONING_PROFILE_SPECIFIER = "{profile_id}";')
+        project_file.write_text(''.join(lines))
+        run(["xcodebuild", "-project", "CamiloMariana.xcodeproj", "-scheme", "CamiloMariana TestFlight", "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", str(archive), "-derivedDataPath", "build/distribution/DerivedData", "archive", "CURRENT_PROJECT_VERSION=" + build_number, "OTHER_CODE_SIGN_FLAGS=--keychain " + str(keychain)], "Archive firmado", "archive.log")
         app = archive / "Products/Applications/CamiloMariana.app"
         info = plistlib.loads((app / "Info.plist").read_bytes())
         if info["CFBundleIdentifier"] != BUNDLE or info["CFBundleVersion"] != build_number:
@@ -139,6 +155,8 @@ def main():
             receipt["upload"] = "accepted_by_uploader"; receipt["processing"] = "pending_Apple"; save()
         print("Etapas registradas en build/distribution/receipt.json; no se realiza envío a revisión ni invitación de testers.")
     finally:
+        if project_original is not None:
+            project_file.write_text(project_original)
         if installed_profile:
             installed_profile.unlink(missing_ok=True)
         if search_changed:
