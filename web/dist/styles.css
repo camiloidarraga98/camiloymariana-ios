@@ -200,3 +200,7 @@ button.new-product {
 }
 .new-product:disabled,.product-remove:disabled,#product-form button:disabled,.catalog-toast button:disabled{opacity:.54;cursor:not-allowed}
 #product-form .edit-hint{margin:0 0 .32rem;font-size:.875rem}
+.list-sharing{color:var(--cm-muted);font-size:.875rem;margin:.5rem 0 .8rem}
+#list-message{margin-block:.6rem}
+#import-list{margin-bottom:.75rem}
+.product-control:disabled,.buy-check:disabled,.remove:disabled{opacity:.56;cursor:not-allowed}

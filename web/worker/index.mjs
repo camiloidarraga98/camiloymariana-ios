@@ -1,4 +1,4 @@
-import { staticFiles, baseAisles } from './compiled.mjs';
+import { staticFiles, baseAisles, listMigration } from './compiled.mjs';
 
 const categoryKeys = new Set();
 const baseEntries = new Map();
@@ -12,6 +12,94 @@ for (const [i, aisle] of baseAisles.entries()) {
 const normalized = name => name.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 const reply = (body,status=200) => Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Mercado-Hosting':'cloudflare-worker'}});
 const problem = (error,status) => reply({error},status);
+
+async function readJSON(request, byteLimit) {
+  if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    return problem('Envía los datos como JSON.', 415);
+  }
+  const reader = request.body?.getReader();
+  if (!reader) return problem('Solicitud inválida.', 400);
+  const decoder = new TextDecoder('utf-8', {fatal: true});
+  const fragments = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > byteLimit) {
+        await reader.cancel();
+        return problem('Solicitud demasiado larga.', 413);
+      }
+      fragments.push(decoder.decode(value, {stream: true}));
+    }
+    fragments.push(decoder.decode());
+    return JSON.parse(fragments.join(''));
+  } catch {
+    return problem('Solicitud inválida.', 400);
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function listLabel(value, maxLength) {
+  return typeof value === 'string' && value.length <= maxLength && value.trim().length > 0;
+}
+
+function listEntryIsValid(item) {
+  return typeof item?.id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(item.id)
+    && listLabel(item.name, 128) && listLabel(item.category, 128)
+    && (item.note == null || (typeof item.note === 'string' && item.note.length <= 512))
+    && Number.isInteger(item.quantity) && item.quantity >= 1 && item.quantity <= 99
+    && typeof item.isBought === 'boolean';
+}
+
+async function withListSchema(db, operation) {
+  try {
+    const result = await operation();
+    if (result !== null) return result;
+  } catch (error) {
+    const missingList = /\bno such table:\s*(?:main\.)?shopping_list(?=$|[\s:])/i;
+    if (!missingList.test(error?.message) && !missingList.test(error?.cause?.message)) throw error;
+  }
+  // Existing installations initially have only the catalog. Both migration statements are
+  // idempotent, and D1 batches are atomic if several clients start at the same time.
+  await db.batch(listMigration.map(sql => db.prepare(sql)));
+  const result = await operation();
+  return result ?? problem('La lista compartida no está disponible.', 503);
+}
+
+async function shoppingList(request, env) {
+  if (request.method === 'GET') {
+    return withListSchema(env.DB, async () => {
+      const saved = await env.DB.prepare('SELECT revision, items_json FROM shopping_list WHERE id = 1').first();
+      return saved ? reply({revision: saved.revision, items: JSON.parse(saved.items_json)}) : null;
+    });
+  }
+  if (request.method !== 'PUT') return problem('Método no admitido.', 405);
+  if (env.CATALOG_WRITES_PAUSED === '1') return problem('La lista está en modo de solo lectura por unos minutos.', 503);
+
+  const input = await readJSON(request, 1024 * 1024);
+  if (input instanceof Response) return input;
+  if (!Number.isSafeInteger(input?.revision) || input.revision < 0 || input.revision >= Number.MAX_SAFE_INTEGER
+      || !Array.isArray(input.items) || input.items.length > 1000
+      || !input.items.every(listEntryIsValid)
+      || new Set(input.items.map(item => item.id)).size !== input.items.length) {
+    return problem('La lista contiene datos inválidos.', 400);
+  }
+  const items = input.items.map(({id, name, note, category, quantity, isBought}) => ({
+    id, name, note: note ?? null, category, quantity, isBought,
+  }));
+  // The revision predicate and update run in one SQLite statement, including the first write.
+  return withListSchema(env.DB, async () => {
+    const result = await env.DB.prepare(
+      'UPDATE shopping_list SET revision = revision + 1, items_json = ? WHERE id = 1 AND revision = ?'
+    ).bind(JSON.stringify(items), input.revision).run();
+    if (result.meta.changes) return reply({revision: input.revision + 1, items});
+    const saved = await env.DB.prepare('SELECT id FROM shopping_list WHERE id = 1').first();
+    return saved ? problem('La lista cambió en otro dispositivo. Actualízala antes de repetir el cambio.', 409) : null;
+  });
+}
 
 export default {
   async fetch(request, env) {
@@ -35,6 +123,7 @@ export default {
     if (method !== 'GET' && source && source !== origin) return problem('Origen no admitido.',403);
     const route = pathname.match(/^\/api\/catalog\/products\/([a-zA-Z0-9_-]{1,80})(\/restore)?$/);
     try {
+      if (pathname === '/api/list') return await shoppingList(request, env);
       if (pathname === '/api/catalog' && method === 'GET') {
         const rows = (await env.DB.prepare('SELECT id, category, name, hidden FROM catalog_changes ORDER BY rowid').all()).results ?? [];
         const hidden = new Set(rows.filter(row=>row.hidden).map(row=>row.id));
@@ -46,21 +135,8 @@ export default {
         return reply({aisles});
       }
       if (pathname === '/api/catalog/products' && method === 'POST') {
-        if (!request.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) return problem('Envía el producto como JSON.',415);
-        const reader = request.body?.getReader();
-        const bytes = [];
-        let total = 0;
-        if (reader) for (;;) {
-          const {done,value} = await reader.read();
-          if (done) break;
-          total += value.byteLength;
-          if(total>1024){await reader.cancel();return problem('Solicitud demasiado larga.',413);}
-          bytes.push(value);
-        }
-        const decoder = new TextDecoder();
-        let input;
-        try { input = JSON.parse(bytes.map(chunk=>decoder.decode(chunk,{stream:true})).join('')+decoder.decode()); }
-        catch { return problem('Solicitud inválida.',400); }
+        const input = await readJSON(request, 1024);
+        if (input instanceof Response) return input;
         const name = typeof input?.name === 'string' ? input.name.trim().replace(/\s+/g,' ') : '';
         const cat = input?.category;
         if (!name || name.length>70 || !categoryKeys.has(cat)) return problem('Escribe un nombre de hasta 70 caracteres y elige una categoría.',400);
@@ -99,6 +175,10 @@ export default {
       }
       return problem('Ruta no encontrada.',404);
     } catch (error) {
+      if (pathname === '/api/list') {
+        console.error('Operación de la lista fallida', error?.name);
+        return problem('No se pudo guardar o cargar la lista. Intenta de nuevo.', 503);
+      }
       console.error('Operación del catálogo fallida', error?.name);
       return problem('No se pudo guardar o cargar el catálogo. Intenta de nuevo.',503);
     }

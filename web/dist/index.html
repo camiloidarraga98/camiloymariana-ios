@@ -9,7 +9,7 @@
 <link rel="icon" href="identidad/marca.svg?v=7" type="image/svg+xml">
 <link rel="stylesheet" href="identidad/identidad.css?v=7">
 <link rel="stylesheet" href="styles.css?v=7">
-<script type="module" src="mercado-edicion.js?v=7"></script>
+<script type="module" src="mercado-edicion.js?v=8"></script>
 </head>
 <body>
 <svg class="sr-only" aria-hidden="true" style="position:absolute">
@@ -61,7 +61,9 @@
   </div>
   <p role="status" id="status" class="sr-only"></p>
   <p class="storage-message" id="catalog-error" role="status" hidden></p>
-  <p class="storage-message" id="storage-message" hidden>No se pudo guardar en este navegador.</p>
+  <p class="list-sharing">La lista de compra es pública. Los cambios se comparten con el iPhone.</p>
+  <p class="storage-message" id="list-message" role="status" hidden></p>
+  <button type="button" id="import-list" class="secondary-button" hidden>Incorporar mi lista anterior del navegador</button>
   <div id="catalog" class="aisles" aria-label="Catálogo"></div>
   <div id="shopping-list" class="aisles" aria-label="Mi lista" hidden></div>
   <div class="empty" id="empty-list" hidden>
@@ -102,7 +104,7 @@
 <dialog id="reset-dialog" aria-labelledby="reset-title" aria-describedby="reset-description">
   <form method="dialog">
     <h2 id="reset-title">¿Vaciar la lista?</h2>
-    <p id="reset-description">Se borrarán tus selecciones.</p>
+    <p id="reset-description">Se retirarán todos los productos de la lista compartida en la web y en el iPhone.</p>
     <div class="dialog-actions">
       <button type="submit" value="cancel" class="secondary-button" autofocus>Cancelar</button>
       <button type="submit" value="reset" class="primary-button">Vaciar lista</button>
