@@ -14,19 +14,34 @@ enum Palette {
 @MainActor struct BrandHeader: View {
     let subtitle: String
     var body: some View {
-        HStack(spacing: 14) {
-            Text("C&M")
-                .font(.system(.title3, design: .serif))
-                .foregroundStyle(Palette.night)
-                .frame(width: 62, height: 62)
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Palette.brass, lineWidth: 1))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Camilo y Mariana").font(.system(.title2, design: .serif).weight(.medium))
-                Text(subtitle).font(.subheadline).foregroundStyle(Palette.muted)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                monogram
+                wordmark.fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                monogram
+                wordmark.fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
+    }
+
+    private var monogram: some View {
+        Text("C&M")
+            .font(.system(.title3, design: .serif))
+            .lineLimit(1).minimumScaleFactor(0.55)
+            .foregroundStyle(Palette.night)
+            .frame(width: 62, height: 62)
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Palette.brass, lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+
+    private var wordmark: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Camilo y Mariana").font(.system(.title2, design: .serif).weight(.medium))
+            Text(subtitle).font(.subheadline).foregroundStyle(Palette.muted)
+        }
     }
 }

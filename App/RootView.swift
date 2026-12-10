@@ -1,17 +1,39 @@
 import SwiftUI
 import MercadoCore
 
-enum AppTab: Hashable { case catalog, list }
+enum AppTab: Hashable { case catalog, list, purchases }
 
 @MainActor struct RootView: View {
     @Bindable var store: MercadoStore
     let isDemo: Bool
+    let purchases: PurchaseStore
+    let reminders: CarullaReminders
     @State private var tab = AppTab.catalog
     @Environment(\.scenePhase) private var phase
+    @ViewBuilder private var catalogView: some View {
+        let view = CatalogView(store: store, isDemo: isDemo)
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if isDemo && args.contains("--uitesting") && args.contains("--catalog-compact") {
+            view.environment(\.horizontalSizeClass, .compact)
+        } else if isDemo && args.contains("--uitesting") && args.contains("--catalog-regular") {
+            if args.contains("--catalog-accessibility-text") {
+                view.environment(\.horizontalSizeClass, .regular).dynamicTypeSize(.accessibility1)
+            } else {
+                view.environment(\.horizontalSizeClass, .regular)
+            }
+        } else {
+            view
+        }
+        #else
+        view
+        #endif
+    }
+
     var body: some View {
         TabView(selection: $tab) {
             NavigationStack {
-                CatalogView(store: store, isDemo: isDemo)
+                catalogView
                     .safeAreaInset(edge: .bottom) { UndoBanner(store: store) }
             }
             .tabItem { Label("Catálogo", systemImage: "square.grid.2x2") }
@@ -23,6 +45,11 @@ enum AppTab: Hashable { case catalog, list }
             .tabItem { Label("Mi lista", systemImage: "checklist") }
             .badge(store.pendingCount)
             .tag(AppTab.list)
+            NavigationStack {
+                PurchasesView(purchases: purchases, market: store, reminders: reminders)
+            }
+            .tabItem { Label("Compras", systemImage: "cart") }
+            .tag(AppTab.purchases)
         }
         .tint(Palette.night)
         .task { if !store.hasLoaded { await store.refresh() } }
@@ -33,8 +60,12 @@ enum AppTab: Hashable { case catalog, list }
                 await store.refreshList()
             }
         }
+        .task { await reminders.refresh() }
         .onChange(of: phase) { _, newPhase in
-            if newPhase == .active { Task { await store.refresh() } }
+            if newPhase == .active {
+                Task { await store.refresh() }
+                Task { await reminders.refresh() }
+            }
         }
         .alert("No pudimos completar la acción", isPresented: Binding(
             get: { store.errorMessage != nil },
