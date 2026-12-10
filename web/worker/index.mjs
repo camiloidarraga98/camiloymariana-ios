@@ -10,7 +10,7 @@ for (const [i, aisle] of baseAisles.entries()) {
   }
 }
 const normalized = name => name.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-const reply = (body,status=200) => Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
+const reply = (body,status=200) => Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Mercado-Hosting':'cloudflare-worker'}});
 const problem = (error,status) => reply({error},status);
 
 export default {
@@ -22,13 +22,13 @@ export default {
       const asset = staticFiles[pathname === '/' ? '/index.html' : pathname];
       if (!asset) return new Response('No encontrado',{status:404});
       return new Response(method === 'HEAD' ? null : asset[1], {headers:{
-        'Content-Type': asset[0], 'Cache-Control': 'no-cache',
+        'Content-Type': asset[0], 'Cache-Control': 'no-cache', 'X-Mercado-Hosting':'cloudflare-worker',
         'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
         'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'",
       }});
     }
     if (!env?.DB) return problem('El catálogo compartido no está disponible.',503);
-    if ((pathname === '/api/catalog' || pathname.startsWith('/api/catalog/')) && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    if (env.CATALOG_WRITES_PAUSED === '1' && (pathname === '/api/catalog' || pathname.startsWith('/api/catalog/')) && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
       return problem('El catálogo está en modo de solo lectura por unos minutos.', 503);
     }
     const source = request.headers.get('Origin');
