@@ -26,6 +26,13 @@ enum AppTab: Hashable { case catalog, list }
         }
         .tint(Palette.night)
         .task { if !store.hasLoaded { await store.refresh() } }
+        .task(id: phase) {
+            guard phase == .active, store.usesSharedList else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                await store.refreshList()
+            }
+        }
         .onChange(of: phase) { _, newPhase in
             if newPhase == .active { Task { await store.refresh() } }
         }

@@ -139,7 +139,7 @@ private struct AddRequest: Identifiable {
             .buttonStyle(.plain)
             .accessibilityLabel("\(product.name), \(store.contains(product.id) ? "retirar de mi lista" : "añadir a mi lista")")
             .accessibilityIdentifier("product-\(product.id)")
-            .disabled(store.isMutating)
+            .disabled(store.isMutating || !store.listIsReady)
             Menu {
                 Button(role: .destructive) {
                     Task { await store.hideProduct(product) }

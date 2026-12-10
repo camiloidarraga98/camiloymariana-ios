@@ -31,7 +31,7 @@ public struct URLSessionTransport: HTTPTransport {
     }
 }
 
-public struct LiveCatalogAPI: CatalogAPI {
+public struct LiveCatalogAPI: CatalogAPI, ShoppingListAPI {
     public static let productionURL = URL(string: "https://camiloymariana.co")!
     private let baseURL: URL
     private let transport: any HTTPTransport
@@ -44,6 +44,20 @@ public struct LiveCatalogAPI: CatalogAPI {
         let mime = response.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
         guard mime.contains("application/json") || mime.contains("+json") else { throw CatalogError.notJSON }
         return try JSONDecoder().decode(Catalog.self, from: data).validated()
+    }
+    public func fetchList() async throws -> SharedShoppingList {
+        try await requestList(method: "GET")
+    }
+    public func saveList(_ list: SharedShoppingList) async throws -> SharedShoppingList {
+        let updated = try await requestList(method: "PUT", body: JSONEncoder().encode(list))
+        guard updated.revision > list.revision else { throw CatalogError.invalidResponse }
+        return updated
+    }
+    private func requestList(method: String, body: Data? = nil) async throws -> SharedShoppingList {
+        let (data, response) = try await execute(path: ["api", "list"], method: method, body: body)
+        let mime = response.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+        guard mime.contains("application/json") || mime.contains("+json") else { throw CatalogError.invalidResponse }
+        return try JSONDecoder().decode(SharedShoppingList.self, from: data).validated()
     }
     public func createProduct(name: String, category: String) async throws {
         struct Payload: Encodable { let name: String; let category: String }

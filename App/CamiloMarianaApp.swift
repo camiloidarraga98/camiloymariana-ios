@@ -26,7 +26,8 @@ import MercadoCore
         if demo && ProcessInfo.processInfo.arguments.contains("--uitesting") {
             try? FileManager.default.removeItem(at: url)
         }
-        _store = State(initialValue: MercadoStore(api: api, storage: FileListStorage(url: url)))
+        _store = State(initialValue: MercadoStore(api: api, storage: FileListStorage(url: url),
+                                                  sharedList: api as? any ShoppingListAPI))
     }
     var body: some Scene {
         WindowGroup {

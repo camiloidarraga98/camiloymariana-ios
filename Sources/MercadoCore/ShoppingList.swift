@@ -13,9 +13,37 @@ public struct ShoppingEntry: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct SharedShoppingList: Codable, Equatable, Sendable {
+    public let revision: Int
+    public let items: [ShoppingEntry]
+
+    public init(revision: Int, items: [ShoppingEntry]) {
+        self.revision = revision
+        self.items = items
+    }
+
+    func validated() throws -> Self {
+        guard revision >= 0, Set(items.map(\.id)).count == items.count,
+              items.allSatisfy({ !$0.id.trimmed.isEmpty && !$0.name.trimmed.isEmpty
+                  && !$0.category.trimmed.isEmpty && (1...99).contains($0.quantity) })
+        else { throw CatalogError.invalidResponse }
+        return self
+    }
+}
+
+public protocol ShoppingListAPI: Sendable {
+    func fetchList() async throws -> SharedShoppingList
+    func saveList(_ list: SharedShoppingList) async throws -> SharedShoppingList
+}
+
 @MainActor public protocol ListStorage {
     func load() throws -> [ShoppingEntry]
     func save(_ entries: [ShoppingEntry]) throws
+    func archiveImportedList() throws
+}
+
+extension ListStorage {
+    public func archiveImportedList() throws { try save([]) }
 }
 
 @MainActor public final class FileListStorage: ListStorage {
@@ -27,6 +55,10 @@ public struct ShoppingEntry: Codable, Equatable, Identifiable, Sendable {
         guard Set(entries.map(\.id)).count == entries.count,
               entries.allSatisfy({ (1...99).contains($0.quantity) }) else { throw CatalogError.invalidResponse }
         return entries
+    }
+    public func archiveImportedList() throws {
+        let archived = url.deletingPathExtension().appendingPathExtension("importada-\(UUID().uuidString).json")
+        try FileManager.default.moveItem(at: url, to: archived)
     }
     public func save(_ entries: [ShoppingEntry]) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

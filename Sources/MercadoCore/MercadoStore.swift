@@ -11,15 +11,27 @@ import Observation
     public var errorMessage: String?
     @ObservationIgnored private let api: any CatalogAPI
     @ObservationIgnored private let storage: any ListStorage
+    @ObservationIgnored private let sharedList: (any ShoppingListAPI)?
+    @ObservationIgnored private var fetchingList = false
+    private var listRevision: Int?
+    private var previousEntries: [ShoppingEntry] = []
+    public private(set) var listSyncMessage: String?
+    public var usesSharedList: Bool { sharedList != nil }
+    public var listIsReady: Bool { !usesSharedList || listRevision != nil }
+    public var hasPreviousList: Bool { !previousEntries.isEmpty }
     @ObservationIgnored private var undoAction: UndoAction?
     private enum UndoAction { case list([ShoppingEntry]), hidden(String) }
     public var canUndo: Bool { undoAction != nil }
     public var pendingCount: Int { entries.filter { !$0.isBought }.count }
     public var boughtCount: Int { entries.filter(\.isBought).count }
 
-    public init(api: any CatalogAPI, storage: any ListStorage) {
-        self.api = api; self.storage = storage
-        do { entries = try storage.load() }
+    public init(api: any CatalogAPI, storage: any ListStorage, sharedList: (any ShoppingListAPI)? = nil) {
+        self.api = api; self.storage = storage; self.sharedList = sharedList
+        do {
+            let saved = try storage.load()
+            if sharedList == nil { entries = saved }
+            else { previousEntries = saved }
+        }
         catch { errorMessage = "No se pudo leer tu lista guardada. \(error.localizedDescription)" }
     }
 
@@ -29,6 +41,48 @@ import Observation
         defer { isLoading = false }
         do { catalog = try await api.fetchCatalog().validated(); hasLoaded = true }
         catch { errorMessage = error.localizedDescription }
+        await refreshList()
+    }
+
+    public func refreshList() async {
+        guard let sharedList, !isMutating, !fetchingList else { return }
+        fetchingList = true
+        defer { fetchingList = false }
+        do {
+            let latest = try await sharedList.fetchList()
+            if !isMutating { acceptList(latest) }
+        } catch {
+            if !isMutating && !Task.isCancelled {
+                listSyncMessage = "No se pudo actualizar la lista compartida. Desliza para reintentar."
+            }
+        }
+    }
+
+    private func acceptList(_ list: SharedShoppingList) {
+        guard list.revision >= (listRevision ?? 0) else { return }
+        if list.revision != listRevision, case .list = undoAction { dismissNotice() }
+        listRevision = list.revision
+        entries = list.items
+        listSyncMessage = nil
+    }
+
+    public func importPreviousList() async {
+        guard let sharedList, let listRevision, hasPreviousList, !isMutating else { return }
+        isMutating = true
+        defer { isMutating = false }
+        let knownIDs = Set(entries.map(\.id))
+        let missing = previousEntries.filter { !knownIDs.contains($0.id) }
+        let next = SharedShoppingList(revision: listRevision, items: entries + missing)
+        // Confirm the revision before archiving, including when every item is already present.
+        guard await saveShared(next, using: sharedList) else { return }
+        do {
+            try storage.archiveImportedList()
+            previousEntries = []
+            notice = "Lista anterior incorporada"
+            undoAction = nil
+        } catch {
+            errorMessage = "La lista compartida se guardó. No se pudo archivar la copia de este iPhone."
+        }
     }
 
     @discardableResult public func createProduct(name: String, category: String) async -> Bool {
@@ -106,15 +160,51 @@ import Observation
         commitList(entries.filter { !$0.isBought }, message: "Comprados retirados de tu lista")
     }
     private func commitList(_ next: [ShoppingEntry], message: String) {
+        if let sharedList {
+            guard let listRevision else { return }
+            let previous = entries
+            let change = SharedShoppingList(revision: listRevision, items: next)
+            isMutating = true
+            Task {
+                defer { isMutating = false }
+                guard await saveShared(change, using: sharedList) else { return }
+                undoAction = .list(previous)
+                notice = message
+            }
+            return
+        }
         do {
             try storage.save(next)
             undoAction = .list(entries); entries = next; notice = message
         } catch { errorMessage = "No pudimos guardar tu lista. \(error.localizedDescription)" }
     }
+    private func saveShared(_ change: SharedShoppingList, using sharedList: any ShoppingListAPI) async -> Bool {
+        do {
+            acceptList(try await sharedList.saveList(change))
+            return true
+        } catch {
+            // A lost response may follow a committed write. Read the state without repeating the PUT.
+            if let latest = try? await sharedList.fetchList() { acceptList(latest) }
+            else { listSyncMessage = "No se pudo actualizar la lista compartida. Desliza para reintentar." }
+            if (error as? CatalogError) == .http(409) {
+                errorMessage = "La lista cambió en otro dispositivo. Revisa la lista antes de repetir la acción."
+            } else {
+                errorMessage = "No se pudo confirmar el cambio. Revisa la lista antes de repetir la acción."
+            }
+            return false
+        }
+    }
     public func undo() async {
         guard !isMutating, !isLoading, let action = undoAction else { return }
         switch action {
         case .list(let previous):
+            if let sharedList, let listRevision {
+                isMutating = true
+                defer { isMutating = false }
+                let change = SharedShoppingList(revision: listRevision, items: previous)
+                if await saveShared(change, using: sharedList) { dismissNotice() }
+                return
+            }
             do {
                 try storage.save(previous); entries = previous; dismissNotice()
             } catch { errorMessage = "No pudimos recuperar tu lista. \(error.localizedDescription)" }

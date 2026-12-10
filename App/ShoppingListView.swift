@@ -28,10 +28,23 @@ import MercadoCore
                         .tint(Palette.olive)
                         .accessibilityLabel("Progreso de compra")
                 }
-                Text("Guardada en este iPhone").font(.caption).foregroundStyle(Palette.muted)
+                Text(store.usesSharedList ? "Lista pública compartida con la web" : "Guardada en este iPhone")
+                    .font(.caption).foregroundStyle(Palette.muted)
+                if let message = store.listSyncMessage {
+                    Text(message).font(.footnote).foregroundStyle(Palette.muted)
+                    Button("Reintentar") { Task { await store.refreshList() } }
+                }
+                if store.hasPreviousList && store.listIsReady {
+                    Button("Incorporar mi lista anterior a la lista pública") {
+                        Task { await store.importPreviousList() }
+                    }
+                    .disabled(store.isMutating)
+                }
             }
             .listRowBackground(Palette.ivory).listRowSeparator(.hidden)
-            if store.entries.isEmpty {
+            if !store.listIsReady {
+                if store.listSyncMessage == nil { ProgressView("Cargando lista compartida…") }
+            } else if store.entries.isEmpty {
                 ContentUnavailableView {
                     Label("Tu lista está lista para empezar", systemImage: "basket")
                 } description: { Text("Añade productos desde el catálogo para tu próximo mercado.") }
@@ -49,6 +62,7 @@ import MercadoCore
         .foregroundStyle(Palette.night)
         .navigationTitle("Mi lista").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar en mi lista")
+        .refreshable { await store.refreshList() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
