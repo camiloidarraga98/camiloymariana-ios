@@ -28,6 +28,9 @@ export default {
       }});
     }
     if (!env?.DB) return problem('El catálogo compartido no está disponible.',503);
+    if ((pathname === '/api/catalog' || pathname.startsWith('/api/catalog/')) && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+      return problem('El catálogo está en modo de solo lectura por unos minutos.', 503);
+    }
     const source = request.headers.get('Origin');
     if (method !== 'GET' && source && source !== origin) return problem('Origen no admitido.',403);
     const route = pathname.match(/^\/api\/catalog\/products\/([a-zA-Z0-9_-]{1,80})(\/restore)?$/);
