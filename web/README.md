@@ -51,6 +51,8 @@ La fuente de partida es la versión 7 de Sites identificada en [SOURCE_SITE.json
 
 **Conectar el repositorio privado.** En Workers Builds, seleccionar este repositorio, la rama `web/cloudflare-ensayo`, el directorio raíz `web/` y el nombre de Worker `camiloymariana-mercado-ensayo`. Comprobar primero los límites del plan. Como comprobación de build usar `node worker/build.mjs && node --test worker/test.mjs`. Para el despliegue de ensayo usar `npx wrangler@4.172.1 deploy --config wrangler.ensayo.jsonc`. Esta configuración se selecciona explícitamente y solo declara el destino `workers.dev`. Esa URL es pública y sus escrituras usan la D1 de ensayo.
 
+**Disparar el primer build.** Si el asistente inicial de Workers toma `main`, impedir que ese build publique y fijar `web/cloudflare-ensayo` en **Settings → Builds → Production branch**. Los nuevos commits de esa rama disparan el build de ensayo; reintentar un build de `main` no cambia su rama.
+
 **Verificar.** En la URL devuelta por Cloudflare, comprobar el texto «Buscar producto, p. ej. limón», que la búsqueda de `limon` encuentra «Limón» y que `GET /api/catalog` coincide con el catálogo esperado (IDs, claves de categoría, notas y orden). Usar la base local en memoria para las pruebas de escritura.
 
 **Antes de conectar el dominio.** Reconfirmar el commit vigente de Sites y las filas de producción justo antes del corte. Coordinar las escrituras durante el traspaso para recoger los últimos cambios. Si aparecen filas, conservarlas todas, incluidas las ocultas, y validar la copia antes de dirigir tráfico a Cloudflare. Mantener Sites disponible para poder volver atrás y reconciliar cualquier escritura recibida después del cambio. El registro del dominio puede seguir en GoDaddy.
