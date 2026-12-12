@@ -24,9 +24,13 @@ public actor HouseholdClient: HouseholdAPI {
         #if DEBUG
         if url.scheme == "http" && ["localhost","127.0.0.1"].contains(host) { return true }
         #endif
+        // Only the exact dedicated Worker may be selected in the signed app.
+        // No arbitrary workers.dev host, preview URL, port or alias.
+        if url.absoluteString == "https://camiloymariana-hogar.jacmusic.workers.dev" { return true }
         let domain = host.trimmingCharacters(in: CharacterSet(charactersIn: "."))
         return url.scheme == "https" && domain != "camiloymariana.co" && domain != "www.camiloymariana.co"
-            && !domain.hasSuffix(".workers.dev") && !domain.hasSuffix(".chatgpt.site")
+            && domain != "workers.dev" && !domain.hasSuffix(".workers.dev")
+            && domain != "chatgpt.site" && !domain.hasSuffix(".chatgpt.site")
     }
 
     public init(origin: URL?, token: String? = nil) {

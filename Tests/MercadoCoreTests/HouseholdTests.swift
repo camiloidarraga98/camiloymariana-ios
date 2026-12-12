@@ -65,6 +65,18 @@ final class HouseholdTests: XCTestCase {
         try inventory.validate(history: [source])
     }
 
+    func testOnlyExactDedicatedCloudflareWorkerIsAllowed() {
+        let origin = "https://camiloymariana-hogar.jacmusic.workers.dev"
+        XCTAssertTrue(HouseholdClient.allowed(URL(string: origin)!))
+        for url in ["https://camiloymariana-mercado-ensayo.jacmusic.workers.dev",
+                    "https://preview-camiloymariana-hogar.jacmusic.workers.dev",
+                    "https://camiloymariana-hogar.example.workers.dev",
+                    "https://workers.dev", "http://camiloymariana-hogar.jacmusic.workers.dev",
+                    origin + ":8443", origin + ".", origin + "/path", origin + "?code=invalid"] {
+            XCTAssertFalse(HouseholdClient.allowed(URL(string: url)!), url)
+        }
+    }
+
     func testPrivateOriginExcludesPublicMarketAndInsecureURLs() {
         for address in ["https://camiloymariana.co", "https://WWW.CAMILOYMARIANA.CO./",
                         "https://demo.workers.dev", "https://demo.chatgpt.site", "http://private.invalid",
