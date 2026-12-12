@@ -4,9 +4,10 @@ Fuente del sitio **https://camiloymariana.co** dentro de `web/` en el mismo repo
 
 ## Archivos
 
-- `dist/index.html`, `styles.css`, `mercado.js` y `mercado-edicion.js`: interfaz web.
+- `dist/index.html`, `styles.css`, `mercado-edicion.js` y `en-vivo.js` forman la interfaz web actual.
 - `dist/productos.js`: catálogo base incluido en la fuente. No es una exportación del estado actual de la base pública.
 - `dist/identidad/` e `IDENTIDAD.md`: monograma y diseño aprobado.
+- `dist/identidad/mercado.webp` y `categorias.webp` contienen las ilustraciones de la cabecera y del catálogo. La cuadrícula de 4 × 4 sigue el orden de las claves 0:0 a 0:7 y 1:0 a 1:5. Las últimas dos posiciones son la canasta y la lista. El Worker las entrega desde el propio dominio.
 - `worker/index.mjs`: API y entrega de archivos mediante Cloudflare Worker.
 - `worker/build.mjs`: genera `dist/server/index.js` con API, catálogo base y archivos estáticos.
 - `worker/local-db.mjs`, `preview.mjs` y `test.mjs`: ejecución y pruebas locales con una base en memoria.
@@ -15,12 +16,13 @@ Fuente del sitio **https://camiloymariana.co** dentro de `web/` en el mismo repo
 
 ## Desarrollo local
 
-Usa Node.js con `node:sqlite` disponible. No se requieren paquetes de terceros.
+Usa Node.js 24 con `node:sqlite`. La dependencia de desarrollo `ws` sirve las conexiones WebSocket del servidor local.
 
 Desde la raíz del repositorio:
 
 ```sh
 cd web
+npm ci
 node worker/build.mjs
 node --test worker/test.mjs
 npm run dev
@@ -37,23 +39,23 @@ La web y la app iPhone comparten estas rutas del dominio:
 - `DELETE /api/catalog/products/{id}`: ocultar.
 - `POST /api/catalog/products/{id}/restore`: restaurar.
 
-El catálogo es público y editable sin contraseña por decisión del usuario. Mi lista y comprado/pendiente permanecen en el navegador. Conservar la clave local existente y la compatibilidad de claves/IDs con iPhone.
+Cualquier visitante puede usar el catálogo y la lista de la casa desde la web o desde una versión de iPhone que incluya la lista compartida. La D1 vinculada como `DB` guarda los cambios del catálogo en `catalog_changes` y la lista en `shopping_list`.
 
-La producción usa el binding D1 `DB`, tabla `catalog_changes`. No se copió ninguna fila de esa base a este repositorio. Preservar sus datos y el catálogo de cambios al publicar. Para probar escrituras, usar exclusivamente la DB local.
+- `GET /api/list` devuelve `{revision,items}`. Cada entrada guarda `id`, `name`, `category` (etiqueta), `note` opcional, `quantity` (1–99) e `isBought`. Una lista nueva comienza en la revisión 0 con cero entradas.
+- `PATCH /api/list` recibe `{before,after}` con el producto antes y después de la edición. Para seleccionar se omite `before` y para retirar se omite `after`. El Worker combina cambios en distintos productos o campos. Si alguien ya modificó el mismo campo o intentas retirar un producto que cambió, responde HTTP 409 y el cliente vuelve a leer la lista.
+- `PUT /api/list` recibe la revisión leída y la lista editada. Devuelve la revisión guardada. Si otro cliente ya cambió la lista, responde HTTP 409. El cliente vuelve a leer y muestra el cambio antes de permitir otro intento.
+- Cada dispositivo ofrece incorporar sus selecciones anteriores a la lista pública. El usuario elige cuándo hacerlo. Los productos que ya están en la lista compartida conservan su estado y cantidad.
 
-## Publicación
+## Actualizaciones en vivo
 
-El sitio continúa alojado en Sites, con el Project ID de `.openai/hosting.json` y el dominio/SSL actuales. Este repositorio no cambia el alojamiento y **un push a GitHub no publica el sitio**. No hay un workflow de despliegue automático.
+El Worker y su Durable Object `MercadoLive` comparten una sala para todos los clientes. Tras guardar en D1, el Worker envía la lista con su revisión o un aviso para volver a leer el catálogo. La web y el iPhone abren `/api/live` por WebSocket mientras están activos. Al conectarse reciben `ready` y vuelven a leer los datos. Si se pierde el canal, consultan por HTTP cada dos segundos mientras se reconectan. Una lectura periódica de respaldo cubre avisos perdidos. Los clientes descartan revisiones antiguas.
 
-Para publicar cambios solicitados:
+Una petición HTTPS normal a `/api/live` devuelve el transporte y una referencia de la sala que permite comparar ambos dominios. Para probar cambios inicia el servidor local y abre dos navegadores independientes en la URL del preview. Para incluir el simulador de iOS usa `node worker/preview.mjs --port 8765 --host 127.0.0.1` y el esquema **CamiloMariana Local**.
 
-1. Leer la habilidad actual de Sites y consultar el Site existente.
-2. Obtener un checkout actualizado de su repositorio gestionado usando la credencial temporal y el helper oficial de Sites.
-3. Comparar la procedencia de esta copia con el HEAD actual de Sites e incorporar allí únicamente los cambios revisados desde `web/` en GitHub. El contenido de `web/` corresponde a la raíz del checkout gestionado de Sites; no añadir la carpeta contenedora ni los archivos iOS a ese checkout. Son repositorios distintos; no sobrescribir cambios de Sites ni forzar historiales.
-4. Conservar el Project ID y el binding `DB`, construir el Worker y comprobarlo con la base local.
-5. Guardar/publicar mediante Sites y verificar el despliegue. Conservar la audiencia pública, dominio y SSL.
-6. Registrar después la procedencia de la nueva versión y mantener la copia GitHub coherente.
+## Despliegue en Cloudflare
 
-No guardar tokens, credenciales de publicación, `.env`, bases locales ni archivos de firma. La credencial usada para leer la fuente de Sites no está incluida. No ejecutar pruebas destructivas sobre el catálogo público ni cambiar el contrato compartido por una modificación visual.
+El dominio `camiloymariana.co` y la URL de `workers.dev` sirven el Worker `camiloymariana-mercado-ensayo`. Workers Builds sigue la rama `web/cloudflare-ensayo` de este repositorio con directorio raíz `web/`. El archivo `wrangler.ensayo.jsonc` identifica el Worker, la base D1 y el canal `LIVE`. El nombre «ensayo» se conservó al conectar el dominio de producción.
+
+El esquema aditivo de la lista está en [0001_shopping_list.sql](drizzle/0001_shopping_list.sql). Al consultar o guardar la lista por primera vez, el Worker crea la tabla y su fila inicial si hacen falta. Las pruebas de escritura se ejecutan con SQLite en memoria. Después de un despliegue, comprueba con GET que el dominio sirve la página, el catálogo y la lista. Los archivos de Sites documentan el origen de la copia.
 
 El diseño vigente se describe en `IDENTIDAD.md`: azul noche, marfil, latón, oliva para Alimentos y terracota para Hogar, con buscador al entrar y navegación inferior móvil.

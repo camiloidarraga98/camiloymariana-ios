@@ -1,0 +1,23 @@
+{
+  "name": "camiloymariana-mercado-ensayo",
+  "main": "dist/server/index.js",
+  "compatibility_date": "2026-07-01",
+  "build": { "command": "node worker/build.mjs" },
+  "workers_dev": true,
+  "keep_vars": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "LIVE", "class_name": "MercadoLive" }]
+  },
+  "migrations": [
+    { "tag": "mercado-live-v1", "new_sqlite_classes": ["MercadoLive"] }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "camiloymariana-mercado-ensayo",
+      "database_id": "90ff5849-ac96-4998-94c8-b9cb1538ce08",
+      "migrations_dir": "drizzle"
+    }
+  ]
+}

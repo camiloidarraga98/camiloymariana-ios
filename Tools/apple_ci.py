@@ -11,12 +11,15 @@ def choose_xcode(candidates):
         raise ValueError("No hay Xcode estable 26+ con SDK iOS 26+ instalado.")
     return max(compatible, key=lambda c: (c["version"], c["sdk"], c["path"]))
 
-def choose_simulator(devices, sdk):
+def choose_simulator(devices, sdk, required_model=None):
     for runtime in sorted(devices, key=version, reverse=True):
         runtime_version = version(runtime)
         if ".iOS-" not in runtime or runtime_version < (17,) or runtime_version[:2] > sdk[:2]:
             continue
-        for device in devices[runtime]:
+        available = sorted(devices[runtime], key=lambda device: device["name"] != "iPhone Duo")
+        for device in available:
+            if required_model and device["name"] != required_model:
+                continue
             if device.get("isAvailable", False) and device["name"].startswith("iPhone") and device.get("deviceTypeIdentifier"):
                 return runtime, device["deviceTypeIdentifier"]
     raise ValueError("No hay simulador iPhone instalado compatible con el SDK seleccionado.")

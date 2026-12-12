@@ -4,6 +4,9 @@ import MercadoCore
 @main @MainActor struct CamiloMarianaApp: App {
     @State private var store: MercadoStore
     private let isDemo: Bool
+    @State private var purchases: PurchaseStore
+    @State private var reminders: CarullaReminders
+    @UIApplicationDelegateAdaptor(CarullaAppDelegate.self) private var notificationDelegate
     init() {
         let arguments = ProcessInfo.processInfo.arguments
         let demo = arguments.contains("--demo")
@@ -26,11 +29,25 @@ import MercadoCore
         if demo && ProcessInfo.processInfo.arguments.contains("--uitesting") {
             try? FileManager.default.removeItem(at: url)
         }
-        _store = State(initialValue: MercadoStore(api: api, storage: FileListStorage(url: url)))
+        let purchaseFilename = demo ? "purchases-demo.json" : (localURL != nil ? "purchases-local.json" : "purchases.json")
+        let purchaseURL = directory.appendingPathComponent(purchaseFilename)
+        if demo && ProcessInfo.processInfo.arguments.contains("--uitesting") {
+            try? FileManager.default.removeItem(at: purchaseURL)
+        }
+        let reminderFilename = demo ? "carulla-reminders-demo.json" : (localURL != nil ? "carulla-reminders-local.json" : "carulla-reminders.json")
+        let reminderURL = directory.appendingPathComponent(reminderFilename)
+        if demo && ProcessInfo.processInfo.arguments.contains("--uitesting") {
+            try? FileManager.default.removeItem(at: reminderURL)
+        }
+        let scheduler: any CarullaReminderScheduling = (demo || localURL != nil) ? DemoCarullaScheduler() : SystemCarullaScheduler()
+        _reminders = State(initialValue: CarullaReminders(storage: FileCarullaReminderPreferencesStorage(url: reminderURL), scheduler: scheduler))
+        _purchases = State(initialValue: PurchaseStore(storage: FilePurchaseLedgerStorage(url: purchaseURL)))
+        _store = State(initialValue: MercadoStore(api: api, storage: FileListStorage(url: url),
+                                                  sharedList: api as? any ShoppingListAPI))
     }
     var body: some Scene {
         WindowGroup {
-            RootView(store: store, isDemo: isDemo)
+            RootView(store: store, isDemo: isDemo, purchases: purchases, reminders: reminders)
                 .preferredColorScheme(.light)
         }
     }

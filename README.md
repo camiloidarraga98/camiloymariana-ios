@@ -5,7 +5,7 @@ Este es el repositorio privado compartido de la app iPhone y el sitio **https://
 - **iPhone:** `App/`, `Sources/`, `Tests/` y `CamiloMariana.xcodeproj` permanecen en la raíz.
 - **Web y API compartida:** [`web/`](web/) contiene la fuente de Sites, la identidad visual y las pruebas locales. Empieza por [web/README.md](web/README.md).
 - **Procedencia web:** copia de Sites versión 7, commit `4b56d55e9af7fe31067f7871dd8cbb6c19899c87`, importada desde `camiloymariana-web` commit `680949437b8e34f903b216aed9f3522d3ec079c7`. [web/SOURCE_SITE.json](web/SOURCE_SITE.json) conserva los datos del sitio.
-- Un push no publica la web ni inicia los workflows manuales de iOS. La web sigue alojada en Sites; la base pública no está exportada a GitHub.
+- La web se aloja en Cloudflare Workers. Workers Builds despliega la rama `web/cloudflare-ensayo`. Los workflows de distribución de iOS son manuales.
 
 Para trabajar con la web desde Codex Cloud, selecciona este repositorio y usa `web/` como directorio de trabajo. Ejecuta las pruebas con la base local y conserva el contrato que consume iPhone.
 
@@ -13,7 +13,7 @@ Para trabajar con la web desde Codex Cloud, selecciona este repositorio y usa `w
 
 MVP privado nativo en SwiftUI para iPhone (iOS 17 o posterior). Abre **CamiloMariana.xcodeproj**, no Package.swift, para ejecutar la app. El paquete Swift contiene el núcleo y sus pruebas; por sí solo no es una app de iPhone.
 
-Incluye Catálogo / Mi lista, buscador visible al entrar, pasillos Alimentos / Hogar, selección local de productos, cantidades, comprados, edición por categoría mediante Añadir, menú discreto ··· → Quitar del catálogo y Deshacer. Usa azul noche `#1c293c`, marfil `#f6f4ef`, latón `#b39a68`, oliva `#5b6a41` y terracota `#9b533d`, con títulos de estilo clásico y controles nativos accesibles.
+Incluye Catálogo / Mi lista, buscador visible al entrar, pasillos Alimentos / Hogar, lista de productos compartida, cantidades, comprados, edición por categoría mediante Añadir, menú discreto ··· → Quitar del catálogo y Deshacer. Usa azul noche `#1c293c`, marfil `#f6f4ef`, latón `#b39a68`, oliva `#5b6a41` y terracota `#9b533d`, con títulos de estilo clásico y controles nativos accesibles.
 
 ## Preparación de TestFlight · 9 de diciembre
 
@@ -38,11 +38,23 @@ Consulta [Distribution/PRIVATE-CI.md](Distribution/PRIVATE-CI.md) para verificar
 
 La validación original en Linux compiló y probó el núcleo y comprobó estructuralmente la sintaxis SwiftUI, el proyecto y los esquemas. Esos resultados no son una validación visual en simulador. La beta confirmada en TestFlight se generó en un flujo posterior; no atribuir su compilación ni su firma a estas evidencias locales. App Store sigue fuera del alcance autorizado.
 
-Para compilar y correr las tres pruebas UI en un Mac:
+Para compilar y ejecutar las pruebas de interfaz en un Mac, usa el script del proyecto.
 
 ```sh
 bash Tools/check-ios.sh
 ```
+
+## Interfaz del mercado
+
+La web y la app abren el catálogo con tarjetas ilustradas. Cada tarjeta indica cuántos productos tiene y cuántos están en la lista. Toca una tarjeta para abrir su categoría o usa el botón de filas para recorrer todos los productos. La búsqueda muestra los resultados directamente.
+
+En «Mi lista» los productos se agrupan por categoría. Al marcar una compra se actualiza el progreso sin mover la fila mientras está activo el filtro Todos. En la web de escritorio, el panel lateral permite marcar las cinco selecciones más recientes desde el catálogo. En iPhone, el botón de canasta lleva a la lista completa. Los importes de Compras y los avisos de Carulla siguen en el dispositivo.
+
+## Registrar una compra en el iPhone
+
+En **Compras → Importar de Mi lista** se eligen tienda y productos, incluidos los que ya se marcaron como comprados. También se puede importar la lista privada anterior si aún existe en el dispositivo. Al finalizar se guarda la fecha y hora actual o una anterior elegida por el usuario.
+
+El lector de **Mi lista** marca productos del listado compartido. El lector de **Compras** actúa sobre el carrito privado. Cada código identifica una referencia de un producto, con marca y presentación opcionales. El permiso de cámara se solicita al abrir el lector y se ofrece entrada manual. Los códigos y el historial se guardan en el iPhone. Consulta la [guía de compras y códigos](Validation/COMPRAS.md).
 
 ## Catálogo compartido
 
@@ -55,17 +67,19 @@ La app y la web usan el mismo dominio `https://camiloymariana.co`, sin login:
 | Quitar del catálogo | `DELETE /api/catalog/products/{id}` |
 | Deshacer | `POST /api/catalog/products/{id}/restore` |
 
-La lectura decodifica `{aisles:[{label,categories:[{key,label,items:[[id,nombre,notaOpcional],…]}]}]}`. Conserva IDs y claves del servidor; nunca calcula claves a partir de etiquetas. El pasillo `Hogar y cuidado` se presenta como `Hogar` sin alterar los datos de la API. Rechaza HTML y catálogos inválidos, muestra errores de red y permite actualizar deslizando o al volver a primer plano. No hay actualización en tiempo real por push.
+La lectura decodifica `{aisles:[{label,categories:[{key,label,items:[[id,nombre,notaOpcional],…]}]}]}`. Conserva IDs y claves del servidor. El pasillo `Hogar y cuidado` se presenta como `Hogar`. Los dispositivos activos reciben avisos del servidor cuando cambia el catálogo. También se puede actualizar deslizando o volviendo a primer plano.
 
 Después de una escritura confirmada vuelve a leer el catálogo. Si falla la respuesta de una escritura, lee una vez para reconciliar y pide revisar el resultado; no repite automáticamente POST/DELETE. Si se confirmó la escritura y solo falla la lectura posterior, informa que el cambio se guardó. Deshacer del catálogo llama a restore. Una acción nueva sustituye el Deshacer anterior; el aviso también se puede cerrar.
 
 La lectura real de producción se comprobó con el mismo cliente Swift: **118 productos, 14 categorías**, el 8 de diciembre de 2026 a las 23:33 UTC. Fue exclusivamente GET; [Validation/live-read.json](Validation/live-read.json) guarda el resultado. El servicio estaba entregando JSON en esa comprobación. No se probaron escrituras en producción ni se modificaron el sitio o su base pública.
 
-## Lista local y demo
+## Mi lista y Demo
 
-La lista guarda una copia del nombre, nota y categoría, cantidad (1–99) y estado comprado en Application Support con escritura atómica. Quitar un producto del catálogo no borra una compra ya guardada. Retirar un producto de Mi lista solo afecta a este dispositivo. La lista del navegador y la del iPhone son independientes inicialmente; no hay migración ni sincronización de listas.
+La web y la app de esta rama comparten «Mi lista» en Cloudflare D1. Cualquier visitante puede ver y editar los productos seleccionados, sus cantidades (1–99), las notas de esta compra y la marca de comprado. Cada entrada conserva una copia del nombre, nota y categoría incluso si se oculta del catálogo. Las compras privadas, los importes y los recordatorios quedan en el iPhone.
 
-Cada modo tiene su archivo local separado: `shopping.json`, `shopping-demo.json` o `shopping-local.json`. Demo usa un catálogo de ejemplo en memoria; sus ediciones se descartan al relanzar la app. Las pruebas UI limpian únicamente la lista Demo. Local usa un servidor descartable en localhost y está habilitado solo en Debug. La configuración Debug permite únicamente localhost; Release usa HTTPS sin esa excepción.
+En primer plano, ambos clientes reciben cambios por `wss://camiloymariana.co/api/live`. La lista indica «En vivo» al conectarse. Al recuperar la conexión se leen los datos actuales. Los cambios individuales usan `PATCH /api/list`, que permite modificar campos distintos simultáneamente. Las acciones en bloque usan `PUT` con la revisión que tenía el dispositivo. [Contrato de la lista](web/README.md#datos-y-contrato-compartido)
+
+Quienes tenían una lista local pueden incorporarla desde su dispositivo. El usuario decide si comparte esos productos. El modo Demo usa una lista local separada y un catálogo de ejemplo en memoria. El esquema Local usa un servidor en localhost durante el desarrollo.
 
 ## Pruebas cloud
 
@@ -86,7 +100,7 @@ python3 -m pip install --target .tooling/python openstep-parser==2.0.3
 python3 Tools/validate_project.py
 ```
 
-Hay **26 pruebas Swift pasadas**, incluidas dos de aceptación con clientes de contrato independientes, y una comprobación HTTP local de ida y vuelta. Consulta [Validation/RESULTS.md](Validation/RESULTS.md) para evidencias y límites. El adaptador `LinuxObservationCompatibility.swift` resuelve un símbolo ausente del runtime Linux de Swift 6.0.3; no se compila en Apple. El problema está documentado [en Swift](https://github.com/swiftlang/swift/pull/77890).
+Las pruebas Swift cubren catálogo, cambios de lista, compras privadas y recordatorios. Consulta [Validation/RESULTS.md](Validation/RESULTS.md) para las evidencias iniciales. El adaptador `LinuxObservationCompatibility.swift` resuelve un símbolo ausente del runtime Linux de Swift 6.0.3. El problema está documentado [en Swift](https://github.com/swiftlang/swift/pull/77890).
 
 ## Mac, dispositivo y distribución
 
@@ -97,9 +111,9 @@ La identidad `co.camiloymariana.mercado.private` y la ficha de Camilo y Mariana 
 ## Archivos
 
 - `App/`: interfaz SwiftUI y configuración iOS.
-- `Sources/MercadoCore/`: modelos del contrato, API, estado observable y lista local.
+- `Sources/MercadoCore/`: modelos del contrato, API, estado observable y lista compartida.
 - `Tests/MercadoCoreTests/`: lógica, mocks y aceptación compartida.
-- `UITests/`: tres recorridos UI preparados para simulador, pendientes de ejecución.
+- `UITests/`: recorridos de interfaz preparados para el simulador, pendientes de ejecución.
 - `Tools/`: servidor local, web de prueba, lectores y comprobaciones.
 - `Validation/`: resultados reproducibles de cloud.
 

@@ -24,15 +24,22 @@ jobs:
   ios_checks:
     name: iOS sin firma
     if: ${{ github.event.repository.private && github.repository_owner == 'camiloidarraga98' && inputs.included_compute_confirmed }}
-    runs-on: macos-15
-    timeout-minutes: 35
+    runs-on: xcode-27
+    timeout-minutes: 30
     steps:
       - name: Obtener este repositorio privado
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Seleccionar Xcode estable 26+ y SDK compatible
+      - name: Seleccionar Xcode estable y verificar SDK de iOS 27.1
         run: python3 Tools/select_xcode.py --github-env "$GITHUB_ENV"
+      - name: Exigir y registrar el SDK de iOS 27.1 o posterior
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          printf 'iOS SDK: %s\n' "$sdk"
+          python3 -c 'import sys; v=tuple(map(int,sys.argv[1].split("."))); assert v >= (27, 1), "iOS SDK 27.1+ requerido"' "$sdk"
       - name: Verificar fuentes de beta y herramienta Apple
         run: |
           mkdir -p build/ci
@@ -47,6 +54,8 @@ jobs:
       - name: Compilar Release iOS sin firma
         run: bash Tools/build-beta-check.sh
       - name: Ejecutar interfaz Demo en simulador aislado
+        env:
+          CM_SIMULATOR_MODEL: iPhone Duo
         run: bash Tools/check-ios.sh
       - name: Conservar solo diagnósticos privados
         if: ${{ always() }}
