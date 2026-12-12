@@ -1,6 +1,6 @@
 # Camilo y Mariana · iPhone y web
 
-Este es el repositorio privado compartido de la app iPhone y el sitio **https://camiloymariana.co**.
+La app de iPhone y el sitio **https://camiloymariana.co** comparten este repositorio. El código es público y la distribución de iPhone sigue limitada a TestFlight interno.
 
 - **iPhone:** `App/`, `Sources/`, `Tests/` y `CamiloMariana.xcodeproj` permanecen en la raíz.
 - **Web y API compartida:** [`web/`](web/) contiene la fuente de Sites, la identidad visual y las pruebas locales. Empieza por [web/README.md](web/README.md).
@@ -23,11 +23,14 @@ Esta incorporación de la web no modifica el proyecto, la versión, la firma ni 
 
 Los documentos de [Distribution/](Distribution/) y [Validation/](Validation/) conservan la preparación y las comprobaciones originales; sus menciones de subida pendiente describen aquella copia y no el estado confirmado de TestFlight. Antes de distribuir, verificar en Apple la versión procesada, el nuevo número de build y los requisitos vigentes de Xcode/SDK. El despliegue mínimo de la app permanece en iOS 17.
 
-## CI privado manual
+## Beta 0.1.0 (3) en GitHub Actions
 
-Los tres workflows existentes en `.github/workflows/` usan únicamente `workflow_dispatch`; añadir la web no ejecuta CI. `ios-private-checks.yml` comprueba iOS sin firma cuando se lanza manualmente con cupo verificado. Los workflows de distribución requieren sus condiciones, secretos y autorización específica. La credencial temporal de la primera subida ya está revocada; no reutilizar aquella autorización.
+La rama `release/duo-beta-3` utiliza el Mac [estándar para repositorios públicos](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) con la etiqueta `xcode-27`. Las dos ejecuciones se inician manualmente por el propietario. Los registros de Actions son públicos. Los flujos de esta beta no publican IPA, archivos de diagnóstico ni capturas del simulador.
 
-Consulta [Distribution/PRIVATE-CI.md](Distribution/PRIVATE-CI.md) para verificar cupo y [Distribution/SIGNING.md](Distribution/SIGNING.md) para permisos y firma. No se necesita un Mac personal para el workflow de GitHub. El alta inicial de Xcode Cloud sigue condicionada a lo que Apple permita para el nuevo producto.
+1. Ejecuta `ios-private-checks.yml` para comprobar el SDK de iOS 27.1 o posterior, las herramientas, el núcleo Swift, la compilación Release sin firma y las pruebas de interfaz con datos Demo. Comprueba que el trabajo de iOS haya terminado con éxito.
+2. Para la entrega autorizada, restringe el entorno `cm-testflight-internal` a esta rama y protege el acceso con revisión. Los seis nombres de secretos de entorno se describen en [SIGNING.md](Distribution/SIGNING.md). Nunca publiques credenciales en incidencias, comentarios, el árbol de código o los parámetros de ejecución. El antiguo flujo de la beta 2 está restringido a repositorios privados.
+3. Comprueba el número libre en Apple y activa `CM_DISTRIBUTION_ENABLED` solo para la entrega. `testflight-internal-manual.yml` valida el identificador de las pruebas del mismo commit antes de firmar. Solo sube a TestFlight interno si se selecciona expresamente la subida. Comprueba el resultado en Apple antes de cualquier nuevo intento.
+4. Al terminar, desactiva la distribución, retira los secretos temporales y revoca la clave temporal de carga. Comprueba en TestFlight que la compilación esté disponible para el grupo interno.
 
 ## Abrir y probar
 

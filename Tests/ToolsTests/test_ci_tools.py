@@ -4,7 +4,7 @@ import sys
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Tools"))
 from apple_ci import choose_simulator, choose_xcode
-from distribute_internal import validate_profile, TEAM, BUNDLE
+from distribute_internal import validate_profile, public_release_context, TEAM, BUNDLE
 from verify_private_checks import validate
 
 class AppleSelectionTests(unittest.TestCase):
@@ -66,9 +66,46 @@ class PriorChecksTests(unittest.TestCase):
         validate(self.receipt(), [{"name": "iOS sin firma", "conclusion": "success"}], "camiloidarraga98/camiloymariana-ios", "commit")
         for jobs, sha in [([], "commit"), ([{"name": "iOS sin firma", "conclusion": "skipped"}], "commit"), ([{"name": "iOS sin firma", "conclusion": "success"}], "other")]:
             with self.assertRaises(ValueError): validate(self.receipt(), jobs, "camiloidarraga98/camiloymariana-ios", sha)
-    def testRejectsAnotherWorkflowOrPublicRepository(self):
+    def testRejectsAnotherWorkflowOrUnverifiedPublicRepository(self):
         for key, value in [("path", ".github/workflows/other.yml"), ("repository", {"full_name": "camiloidarraga98/camiloymariana-ios", "private": False})]:
             receipt = self.receipt(); receipt[key] = value
             with self.assertRaises(ValueError): validate(receipt, [{"name": "iOS sin firma", "conclusion": "success"}], "camiloidarraga98/camiloymariana-ios", "commit")
+
+    def testPublicRunNeedsOwnerStandardMacAndAllTestsOnReleaseCommit(self):
+        repo = "camiloidarraga98/camiloymariana-ios"
+        actor = {"login": "camiloidarraga98"}
+        source = {"full_name": repo, "id": 1489185605, "private": False}
+        run = dict(self.receipt(), repository=source, head_repository=source, event="workflow_dispatch",
+                   head_branch="release/duo-beta-3", actor=actor, triggering_actor=actor)
+        steps = [{"name": name, "conclusion": "success"} for name in (
+            "Probar núcleo con mocks", "Compilar Release iOS sin firma", "Ejecutar interfaz Demo en simulador aislado")]
+        job = {"name": "iOS sin firma", "labels": ["xcode-27"], "conclusion": "success", "steps": steps}
+        validate(run, [job], repo, "commit")
+        for change in [{"head_sha": "new"}, {"head_branch": "main"}, {"actor": {"login": "other"}},
+                       {"triggering_actor": {"login": "other"}}, {"event": "pull_request"},
+                       {"head_repository": {"id": 1}}, {"repository": dict(source, id=1)}]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate({**run, **change}, [job], repo, "commit")
+        for change in [{"labels": ["self-hosted"]}, {"steps": steps[:2]}, {"conclusion": "skipped"},
+                       {"steps": [*steps[:2], dict(steps[2], conclusion="failure")]}]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate(run, [{**job, **change}], repo, "commit")
+
+    def testPublicSigningRequiresDedicatedManualWorkflow(self):
+        env = {
+            "CM_REPOSITORY_PRIVATE": "false", "GITHUB_REPOSITORY_ID": "1489185605",
+            "GITHUB_REPOSITORY": "camiloidarraga98/camiloymariana-ios",
+            "GITHUB_REF": "refs/heads/release/duo-beta-3", "GITHUB_ACTOR": "camiloidarraga98",
+            "GITHUB_TRIGGERING_ACTOR": "camiloidarraga98", "GITHUB_EVENT_NAME": "workflow_dispatch",
+            "GITHUB_WORKFLOW_REF": "camiloidarraga98/camiloymariana-ios/.github/workflows/testflight-internal-manual.yml@refs/heads/release/duo-beta-3",
+            "GITHUB_RUN_ATTEMPT": "1", "RUNNER_ENVIRONMENT": "github-hosted",
+            "CM_CHECKS_RUN_ID": "123", "CM_BUILD_NUMBER": "3",
+        }
+        self.assertTrue(public_release_context(env))
+        for key in env:
+            with self.subTest(key=key):
+                self.assertFalse(public_release_context({**env, key: ""}))
+        self.assertFalse(public_release_context(dict(env, GITHUB_RUN_ATTEMPT="2")))
+        self.assertFalse(public_release_context(dict(env, CM_BUILD_NUMBER="2")))
 
 if __name__ == "__main__": unittest.main()

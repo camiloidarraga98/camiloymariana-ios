@@ -16,7 +16,7 @@ on:
         description: Número de build nuevo comprobado en la ficha propia de esta app
         required: true
         type: string
-        default: '1'
+        default: '3'
       upload_to_testflight:
         description: Subir la IPA interna a Apple tras exportarla; false solo firma y exporta
         required: true
@@ -38,12 +38,17 @@ concurrency:
 jobs:
   internal_beta:
     name: Firma y exportación interna
-    if: ${{ github.event.repository.private && github.repository_owner == 'camiloidarraga98' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.included_compute_confirmed && vars.CM_DISTRIBUTION_ENABLED == 'true' }}
-    runs-on: macos-15
+    if: >-
+      github.event.repository.visibility == 'public' && github.repository_id == '1489185605' &&
+      github.repository == 'camiloidarraga98/camiloymariana-ios' &&
+      github.ref == 'refs/heads/release/duo-beta-3' && github.actor == 'camiloidarraga98' &&
+      github.run_attempt == '1' && inputs.included_compute_confirmed && inputs.build_number == '3' &&
+      vars.CM_DISTRIBUTION_ENABLED == 'true'
+    runs-on: xcode-27
     timeout-minutes: 35
     environment: cm-testflight-internal
     steps:
-      - name: Obtener solo esta app privada
+      - name: Obtener solo la revisión seleccionada
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -54,9 +59,14 @@ jobs:
         run: python3 Tools/verify_private_checks.py
       - name: Seleccionar Xcode estable compatible
         run: python3 Tools/select_xcode.py --github-env "$GITHUB_ENV"
-      - name: Firmar y exportar; subir solo si se solicitó
+      - name: Verificar versión, identidad y SDK
+        run: |
+          python3 Tools/check_beta.py
+          python3 Tools/check_apple_toolchain.py
+      - name: Firmar y exportar para TestFlight interno
         env:
           CM_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          CM_CHECKS_RUN_ID: ${{ inputs.checks_run_id }}
           CM_BUILD_NUMBER: ${{ inputs.build_number }}
           CM_UPLOAD_TO_TESTFLIGHT: ${{ inputs.upload_to_testflight }}
           CM_CERTIFICATE_P12_BASE64: ${{ secrets.CM_CERTIFICATE_P12_BASE64 }}
@@ -65,15 +75,18 @@ jobs:
           CM_ASC_KEY_ID: ${{ inputs.upload_to_testflight && secrets.CM_ASC_KEY_ID || '' }}
           CM_ASC_ISSUER_ID: ${{ inputs.upload_to_testflight && secrets.CM_ASC_ISSUER_ID || '' }}
           CM_ASC_PRIVATE_KEY: ${{ inputs.upload_to_testflight && secrets.CM_ASC_PRIVATE_KEY || '' }}
-        run: python3 Tools/distribute_internal.py
-      - name: Conservar únicamente diagnósticos y recibo privados
-        if: ${{ always() }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: cm-internal-beta-${{ github.run_id }}
-          retention-days: 1
-          compression-level: 9
-          if-no-files-found: warn
-          path: |
-            build/distribution/*.log
-            build/distribution/receipt.json
+        run: |
+          umask 077
+          python3 Tools/distribute_internal.py
+      - name: Mostrar solo el estado de la entrega
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("build/distribution/receipt.json")
+          if path.is_file():
+              receipt = json.loads(path.read_text())
+              for key in ("commit", "version", "build", "archive", "export", "upload", "processing"):
+                  print(f"{key} = {receipt[key]}")
+          PY

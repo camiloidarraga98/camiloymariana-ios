@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manual internal-beta fallback for an authorized GitHub-hosted Mac. Never submit to App Store."""
+"""Manual internal beta on an authorized GitHub-hosted Mac. Never submit to App Store."""
 import base64
 import datetime
 import hashlib
@@ -14,6 +14,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+from verify_private_checks import BRANCH, OWNER, REPOSITORY, REPOSITORY_ID
 
 TEAM = "AYHVYN8BJF"
 BUNDLE = "co.camiloymariana.mercado.private"
@@ -36,18 +37,36 @@ def validate_profile(profile, now=None):
         raise ValueError("Perfil incompleto.")
     return profile["UUID"]
 
-def decoded_secret(name):
+def decoded_secret(credentials, name):
     try:
-        result = base64.b64decode(os.environ[name], validate=True)
+        result = base64.b64decode(credentials[name], validate=True)
         if not result:
             raise ValueError()
         return result
     except Exception:
         raise ValueError("Falta o es inválido el secreto " + name) from None
 
+def public_release_context(env):
+    ref = "refs/heads/" + BRANCH
+    expected = {
+        "CM_REPOSITORY_PRIVATE": "false",
+        "GITHUB_REPOSITORY": REPOSITORY,
+        "GITHUB_REPOSITORY_ID": str(REPOSITORY_ID),
+        "GITHUB_REF": ref,
+        "GITHUB_WORKFLOW_REF": f"{REPOSITORY}/.github/workflows/testflight-internal-manual.yml@{ref}",
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_ACTOR": OWNER,
+        "GITHUB_TRIGGERING_ACTOR": OWNER,
+        "GITHUB_RUN_ATTEMPT": "1",
+        "RUNNER_ENVIRONMENT": "github-hosted",
+        "CM_BUILD_NUMBER": "3",
+    }
+    return all(env.get(k) == v for k, v in expected.items()) and env.get("CM_CHECKS_RUN_ID", "").isdigit()
+
 def main():
-    if platform.system() != "Darwin" or os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("CM_REPOSITORY_PRIVATE") != "true":
-        raise SystemExit("Esta distribución solo se prepara en un runner GitHub macOS de este repositorio privado.")
+    if (platform.system() != "Darwin" or os.environ.get("GITHUB_ACTIONS") != "true"
+            or (os.environ.get("CM_REPOSITORY_PRIVATE") != "true" and not public_release_context(os.environ))):
+        raise SystemExit("Se requiere un flujo autorizado de distribución en macOS para esta app.")
     root = Path(__file__).resolve().parents[1]
     os.chdir(root)
     build_number = os.environ.get("CM_BUILD_NUMBER", "")
@@ -57,6 +76,12 @@ def main():
     if build_number != config["buildNumber"]:
         raise SystemExit("La compilación solicitada no coincide con la versión verificada.")
     upload = os.environ.get("CM_UPLOAD_TO_TESTFLIGHT") == "true"
+    # Never propagate signing material to Xcode build phases or project helpers.
+    fields = ["CM_CERTIFICATE_P12_BASE64", "CM_CERTIFICATE_PASSWORD", "CM_PROFILE_BASE64",
+              "CM_ASC_KEY_ID", "CM_ASC_ISSUER_ID", "CM_ASC_PRIVATE_KEY"]
+    credentials = {field: os.environ.pop(field, "") for field in fields}
+    if not all(credentials[field] for field in (fields if upload else fields[:3])):
+        raise SystemExit("Faltan credenciales para la entrega interna.")
     output = root / "build/distribution"
     output.mkdir(parents=True, exist_ok=True)
     receipt = {"bundle": BUNDLE, "team": TEAM, "build": build_number, "archive": "not_started", "export": "not_started", "upload": "not_requested", "processing": "not_started"}
@@ -90,9 +115,9 @@ def main():
     search_changed = False
     try:
         certificate = private / "distribution.p12"
-        certificate.write_bytes(decoded_secret("CM_CERTIFICATE_P12_BASE64")); certificate.chmod(0o600)
+        certificate.write_bytes(decoded_secret(credentials, "CM_CERTIFICATE_P12_BASE64")); certificate.chmod(0o600)
         profile_file = private / "distribution.mobileprovision"
-        profile_file.write_bytes(decoded_secret("CM_PROFILE_BASE64")); profile_file.chmod(0o600)
+        profile_file.write_bytes(decoded_secret(credentials, "CM_PROFILE_BASE64")); profile_file.chmod(0o600)
         profile = plistlib.loads(run(["security", "cms", "-D", "-i", str(profile_file)], "Lectura del perfil"))
         profile_id = validate_profile(profile)
         keychain_password = secrets.token_urlsafe(32)
@@ -100,7 +125,7 @@ def main():
         keychain_created = True
         run(["security", "set-keychain-settings", "-lut", "21600", str(keychain)], "Configuración temporal")
         run(["security", "unlock-keychain", "-p", keychain_password, str(keychain)], "Desbloqueo temporal")
-        run(["security", "import", str(certificate), "-k", str(keychain), "-P", os.environ["CM_CERTIFICATE_PASSWORD"], "-T", "/usr/bin/codesign", "-T", "/usr/bin/security"], "Importación de la identidad autorizada")
+        run(["security", "import", str(certificate), "-k", str(keychain), "-P", credentials["CM_CERTIFICATE_PASSWORD"], "-T", "/usr/bin/codesign", "-T", "/usr/bin/security"], "Importación de la identidad autorizada")
         run(["security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", keychain_password, str(keychain)], "Acceso de codesign al keychain temporal")
         identities = run(["security", "find-identity", "-v", "-p", "codesigning", str(keychain)], "Verificación de la identidad").decode()
         fingerprint = next((hashlib.sha1(c).hexdigest().upper() for c in profile["DeveloperCertificates"] if hashlib.sha1(c).hexdigest().upper() in identities), None)
@@ -149,18 +174,18 @@ def main():
             raise ValueError("La exportación no produjo exactamente una IPA.")
         receipt["export"] = "internal_testflight_only"; save()
         if upload:
-            key_id = os.environ.get("CM_ASC_KEY_ID", "")
-            issuer = os.environ.get("CM_ASC_ISSUER_ID", "")
+            key_id = credentials["CM_ASC_KEY_ID"]
+            issuer = credentials["CM_ASC_ISSUER_ID"]
             if not re.fullmatch(r"[A-Za-z0-9]{10}", key_id) or not re.fullmatch(r"[A-Fa-f0-9-]{36}", issuer):
                 raise ValueError("Faltan los identificadores de la clave App Store Connect autorizada.")
             key_dir = private / "api"; key_dir.mkdir(mode=0o700)
             key = key_dir / ("AuthKey_" + key_id + ".p8")
-            key.write_text(os.environ["CM_ASC_PRIVATE_KEY"]); key.chmod(0o600)
+            key.write_text(credentials["CM_ASC_PRIVATE_KEY"]); key.chmod(0o600)
             os.environ["API_PRIVATE_KEYS_DIR"] = str(key_dir)
             receipt["upload"] = "outcome_unknown_until_receipt_check_Apple_before_retry"; save()
             run(["xcrun", "altool", "--upload-app", "-f", str(ipas[0]), "-t", "ios", "--apiKey", key_id, "--apiIssuer", issuer, "--output-format", "json"], "Subida a TestFlight", "upload.log")
             receipt["upload"] = "accepted_by_uploader"; receipt["processing"] = "pending_Apple"; save()
-        print("Etapas registradas en build/distribution/receipt.json; no se realiza envío a revisión ni invitación de testers.")
+        print("Entrega registrada para TestFlight interno.")
     finally:
         if project_original is not None:
             project_file.write_text(project_original)
@@ -177,4 +202,4 @@ if __name__ == "__main__":
         main()
     except (Exception, KeyboardInterrupt):
         # Do not print exceptions that could include secret arguments or decoded files.
-        raise SystemExit("Distribución detenida. Revisa los logs privados y el recibo; si la subida quedó incierta, comprueba Apple antes de repetir.") from None
+        raise SystemExit("Distribución detenida. Si el resultado es incierto, comprueba Apple antes de repetir.") from None
