@@ -7,6 +7,7 @@ import MercadoCore
     let reminders: CarullaReminders
     @State private var sheet: ActionSheet?
     @State private var dismissDraft = false
+    @State private var importPrevious = false
     private enum ActionSheet: String, Identifiable {
         case start, importList, selectProduct, scan, receipt
         var id: String { rawValue }
@@ -18,7 +19,12 @@ import MercadoCore
                 BrandHeader(title: "Mis", subtitle: "compras")
                     .listRowInsets(EdgeInsets())
                 HStack {
-                    Label("Solo en este iPhone", systemImage: "lock.fill")
+                    if purchases.usesServer {
+                        Label(purchases.isSaving ? "Guardando…" : "Compras públicas",
+                              systemImage: purchases.isSaving ? "arrow.triangle.2.circlepath" : "globe")
+                    } else {
+                        Label("Demostración", systemImage: "iphone")
+                    }
                     Spacer()
                     Text(purchases.ledger.history.count == 1 ? "1 registro" : "\(purchases.ledger.history.count) registros")
                 }
@@ -26,7 +32,20 @@ import MercadoCore
             }
             .listRowBackground(Palette.ivory).listRowSeparator(.hidden)
 
-            if !purchases.storageAvailable {
+            if purchases.storageAvailable && purchases.hasPrevious {
+                Section {
+                    Button("Compartir compras anteriores de este iPhone") { importPrevious = true }
+                        .disabled(purchases.isSaving)
+                } footer: { Text("Tus registros anteriores siguen siendo privados hasta que los compartas.") }
+            }
+            if purchases.usesServer && (!purchases.storageAvailable || purchases.syncMessage != nil) {
+                Section {
+                    if let message = purchases.syncMessage {
+                        Label(message, systemImage: "wifi.exclamationmark")
+                        Button("Reintentar") { purchases.reload() }
+                    } else { ProgressView("Cargando compras…") }
+                }.listRowBackground(Palette.porcelain)
+            } else if !purchases.storageAvailable {
                 Section {
                     Label("No pudimos abrir tus compras", systemImage: "exclamationmark.circle")
                     Button("Reintentar") { purchases.reload() }
@@ -99,7 +118,7 @@ import MercadoCore
         }
         .listStyle(.insetGrouped)
         .safeAreaInset(edge: .bottom) {
-            if purchases.storageAvailable, let draft = purchases.ledger.draft {
+            if purchases.storageAvailable, purchases.syncMessage == nil, let draft = purchases.ledger.draft {
                 cartActions(draft)
             }
         }
@@ -138,10 +157,17 @@ import MercadoCore
         )) {
             Button("Entendido") { purchases.error = nil }
         } message: { Text(purchases.error ?? "") }
+        .refreshable { await purchases.refresh() }
+        .confirmationDialog("¿Publicar las compras anteriores?", isPresented: $importPrevious, titleVisibility: .visible) {
+            Button("Compartir con todos") { purchases.importPrevious() }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Cualquier visitante verá el carrito, tiendas, fechas, importes, notas, códigos y marcas. Se conservará la copia original.")
+        }
         .confirmationDialog("¿Descartar esta compra?", isPresented: $dismissDraft, titleVisibility: .visible) {
             Button("Descartar compra", role: .destructive) { purchases.discard() }
             Button("Volver", role: .cancel) {}
-        } message: { Text("No aparecerá en tu historial y «Mi lista» no cambiará.") }
+        } message: { Text("Se retirará el carrito de todos los dispositivos. «Mi lista» no cambiará.") }
     }
 
     private var importButton: some View {
@@ -149,7 +175,7 @@ import MercadoCore
             Label("Importar de Mi lista", systemImage: "checklist")
                 .font(.headline).frame(maxWidth: .infinity, minHeight: 40)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(MarketActionStyle())
         .disabled((market.entries.isEmpty && !market.hasPreviousList) || market.isMutating)
         .accessibilityIdentifier("purchase-import")
     }
@@ -160,15 +186,17 @@ import MercadoCore
                 Label("Escanear", systemImage: "barcode.viewfinder")
                     .frame(maxWidth: .infinity, minHeight: 40)
             }
-            .tint(Palette.olive).accessibilityIdentifier("purchase-scan")
+            .buttonStyle(MarketActionStyle(fill: Palette.olive))
+            .accessibilityIdentifier("purchase-scan")
             Button { sheet = .receipt } label: {
                 Label("Finalizar", systemImage: "checkmark.seal")
                     .frame(maxWidth: .infinity, minHeight: 40)
             }
+            .buttonStyle(MarketActionStyle())
             .disabled(!draft.lines.contains(where: \.checked))
             .accessibilityLabel("Finalizar compra").accessibilityIdentifier("purchase-finish")
         }
-        .font(.subheadline.weight(.semibold)).buttonStyle(.borderedProminent)
+        .font(.subheadline.weight(.semibold))
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(.regularMaterial)
     }
@@ -285,7 +313,7 @@ import MercadoCore
                             Text("Lista anterior del iPhone").tag(true)
                         }
                     } footer: {
-                        Text("La lista anterior se copia directamente a la compra privada y permanece en este iPhone.")
+                        Text("Los productos elegidos se copiarán a la compra pública. La lista anterior se conservará en este iPhone.")
                     }
                 }
                 ImportRows(selection: usePrevious ? $previous : $current, draft: purchases.ledger.draft)
@@ -309,7 +337,7 @@ import MercadoCore
                         Label("Importar a la compra", systemImage: "cart.badge.plus")
                             .font(.headline).frame(maxWidth: .infinity, minHeight: 40)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(MarketActionStyle())
                     .disabled(selection.selectedIDs.isEmpty || !(1...60).contains(name.count))
                     .accessibilityIdentifier("import-confirm")
                 }
@@ -472,16 +500,26 @@ private struct ImportRows: View {
     @State private var currency: PurchaseCurrency = .cop
     @State private var chooseDate = false
     @State private var purchaseDate = Date.now
+    @State private var reviewed: PurchaseDraft?
     private var receipt: PurchaseReceipt? { PurchaseReceipt(amount, currency: currency) }
+    init(purchases: PurchaseStore) {
+        self.purchases = purchases
+        _reviewed = State(initialValue: purchases.ledger.draft)
+    }
     var body: some View {
         NavigationStack {
             Form {
-                if let draft = purchases.ledger.draft {
+                if reviewed != purchases.ledger.draft && !purchases.isSaving {
+                    Label("El carrito cambió. Vuelve a Compras para revisarlo.", systemImage: "exclamationmark.circle")
+                        .foregroundStyle(Palette.terracotta)
+                } else if let draft = purchases.ledger.draft {
                     Section {
                         LabeledContent("Tienda", value: draft.store)
                         LabeledContent("Productos marcados", value: "\(draft.lines.filter(\.checked).count)")
                     } footer: {
-                        Text("Solo se guardarán los productos marcados. Mi lista seguirá igual.")
+                        Text(purchases.usesServer
+                             ? "Cualquiera podrá ver la tienda, la fecha, el total y los productos marcados. Mi lista seguirá igual."
+                             : "Solo se guardarán los productos marcados. Mi lista seguirá igual.")
                     }
                 }
                 Section {
@@ -528,9 +566,15 @@ private struct ImportRows: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Volver") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Guardar") {
-                        if purchases.finish(receipt: receipt, now: chooseDate ? purchaseDate : .now) { dismiss() }
+                        guard let id = reviewed?.id, reviewed == purchases.ledger.draft,
+                              purchases.finish(receipt: receipt, now: chooseDate ? purchaseDate : .now) else { return }
+                        Task {
+                            await purchases.waitForSync()
+                            if purchases.ledger.history.contains(where: { $0.id == id }) { dismiss() }
+                        }
                     }
-                    .disabled(!amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && receipt == nil)
+                    .disabled(purchases.isSaving || reviewed == nil || reviewed != purchases.ledger.draft ||
+                              (!amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && receipt == nil))
                     .accessibilityIdentifier("purchase-save")
                 }
             }

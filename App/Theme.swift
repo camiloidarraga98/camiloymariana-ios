@@ -14,6 +14,30 @@ enum Palette {
     static func aisleTitle(_ label: String) -> String { label.lowercased().hasPrefix("hogar") ? "Hogar" : label }
 }
 
+// Set both colors inside the label so a surrounding List's foregroundStyle
+// cannot turn the title or the icon navy on navy.
+struct MarketActionStyle: ButtonStyle {
+    let fill: Color
+    @Environment(\.isEnabled) private var isEnabled
+    init(fill: Color = Palette.night) { self.fill = fill }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return configuration.label
+            .labelStyle(.titleAndIcon)
+            .fontWeight(.semibold)
+            .multilineTextAlignment(.center)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(isEnabled ? Palette.porcelain : Palette.night)
+            .padding(.horizontal, 14).padding(.vertical, 6)
+            .frame(minHeight: 48)
+            .background(isEnabled ? fill : Palette.line, in: shape)
+            .overlay { if configuration.isPressed { shape.fill(.black.opacity(0.12)) } }
+            .contentShape(shape)
+    }
+}
+
 // Shared 4 × 4 illustration sheet. The demo has fewer categories, so use
 // the server's stable keys, never the current filtered row position.
 struct MarketArt: View {

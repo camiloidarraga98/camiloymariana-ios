@@ -62,7 +62,9 @@ import MercadoCore
                     Button(action: browseCatalog) {
                         Label("Ir al catálogo", systemImage: "square.grid.2x2")
                             .frame(minHeight: 36)
-                    }.buttonStyle(.borderedProminent)
+                    }
+                    .buttonStyle(MarketActionStyle())
+                    .accessibilityIdentifier("list-browse")
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 16)
                 .listRowBackground(Palette.porcelain)

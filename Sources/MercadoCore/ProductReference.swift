@@ -47,7 +47,7 @@ public struct RetailBarcode: Hashable, Codable, Sendable {
     }
 }
 
-/// Private to the iPhone. Several barcodes may point to the same catalog ID.
+/// In the shared ledger, several barcodes may point to the same catalog ID.
 public struct ProductReference: Identifiable, Codable, Equatable, Sendable {
     public let barcode: RetailBarcode
     public let productID: String

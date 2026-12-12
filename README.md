@@ -51,13 +51,13 @@ bash Tools/check-ios.sh
 
 La web y la app abren el catálogo con tarjetas ilustradas. Cada tarjeta indica cuántos productos tiene y cuántos están en la lista. Toca una tarjeta para abrir su categoría o usa el botón de filas para recorrer todos los productos. La búsqueda muestra los resultados directamente.
 
-En «Mi lista» los productos se agrupan por categoría. Al marcar una compra se actualiza el progreso sin mover la fila mientras está activo el filtro Todos. En la web de escritorio, el panel lateral permite marcar las cinco selecciones más recientes desde el catálogo. En iPhone, el botón de canasta lleva a la lista completa. Los importes de Compras y los avisos de Carulla siguen en el dispositivo.
+En «Mi lista» los productos se agrupan por categoría. Al marcar una compra se actualiza el progreso sin mover la fila mientras está activo el filtro Todos. En la web de escritorio, el panel lateral permite marcar las cinco selecciones más recientes desde el catálogo. En iPhone, el botón de canasta lleva a la lista completa. Los importes de Compras son públicos. Los avisos de Carulla siguen en el dispositivo.
 
 ## Registrar una compra en el iPhone
 
 En **Compras → Importar de Mi lista** se eligen tienda y productos, incluidos los que ya se marcaron como comprados. También se puede importar la lista privada anterior si aún existe en el dispositivo. Al finalizar se guarda la fecha y hora actual o una anterior elegida por el usuario.
 
-El lector de **Mi lista** marca productos del listado compartido. El lector de **Compras** actúa sobre el carrito privado. Cada código identifica una referencia de un producto, con marca y presentación opcionales. El permiso de cámara se solicita al abrir el lector y se ofrece entrada manual. Los códigos y el historial se guardan en el iPhone. Consulta la [guía de compras y códigos](Validation/COMPRAS.md).
+El lector de **Mi lista** marca productos del listado compartido. El lector de **Compras** actúa sobre el carrito público. Cada código identifica una referencia de un producto, con marca y presentación opcionales. El permiso de cámara se solicita al abrir el lector y se ofrece entrada manual. Los códigos, las marcas y el historial se comparten a través de `/api/purchases`. Consulta la [guía de compras y códigos](Validation/COMPRAS.md).
 
 ## Catálogo compartido
 
@@ -78,7 +78,7 @@ La lectura real de producción se comprobó con el mismo cliente Swift: **118 pr
 
 ## Mi lista y Demo
 
-La web y la app de esta rama comparten «Mi lista» en Cloudflare D1. Cualquier visitante puede ver y editar los productos seleccionados, sus cantidades (1–99), las notas de esta compra y la marca de comprado. Cada entrada conserva una copia del nombre, nota y categoría incluso si se oculta del catálogo. Las compras privadas, los importes y los recordatorios quedan en el iPhone.
+La web y la app de esta rama comparten «Mi lista» en Cloudflare D1. Cualquier visitante puede ver y editar los productos seleccionados, sus cantidades (1–99), las notas de esta compra y la marca de comprado. Cada entrada conserva una copia del nombre, nota y categoría incluso si se oculta del catálogo. Las nuevas compras se sincronizan en la misma base. Quien visite la web puede modificar el carrito y ver el historial, incluidos notas, tienda, fecha e importe. Los avisos de Carulla se quedan en el iPhone.
 
 En primer plano, ambos clientes reciben cambios por `wss://camiloymariana.co/api/live`. La lista indica «En vivo» al conectarse. Al recuperar la conexión se leen los datos actuales. Los cambios individuales usan `PATCH /api/list`, que permite modificar campos distintos simultáneamente. Las acciones en bloque usan `PUT` con la revisión que tenía el dispositivo. [Contrato de la lista](web/README.md#datos-y-contrato-compartido)
 
@@ -103,7 +103,7 @@ python3 -m pip install --target .tooling/python openstep-parser==2.0.3
 python3 Tools/validate_project.py
 ```
 
-Las pruebas Swift cubren catálogo, cambios de lista, compras privadas y recordatorios. Consulta [Validation/RESULTS.md](Validation/RESULTS.md) para las evidencias iniciales. El adaptador `LinuxObservationCompatibility.swift` resuelve un símbolo ausente del runtime Linux de Swift 6.0.3. El problema está documentado [en Swift](https://github.com/swiftlang/swift/pull/77890).
+Las pruebas Swift cubren catálogo, cambios de lista, compras compartidas y recordatorios. Consulta [Validation/RESULTS.md](Validation/RESULTS.md) para las evidencias iniciales. El adaptador `LinuxObservationCompatibility.swift` resuelve un símbolo ausente del runtime Linux de Swift 6.0.3. El problema está documentado [en Swift](https://github.com/swiftlang/swift/pull/77890).
 
 ## Mac, dispositivo y distribución
 

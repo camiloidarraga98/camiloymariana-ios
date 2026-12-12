@@ -28,7 +28,7 @@ import MercadoCore
                 switch stage {
                 case .read:
                     VStack(spacing: 0) {
-                        Text(destination == .cart ? "Se marcará en esta compra privada."
+                        Text(destination == .cart ? "Se marcará en la compra en curso."
                              : market.usesSharedList ? "Se marcará como comprado en la lista pública." : "Se marcará como comprado en Mi lista.")
                             .font(.footnote).foregroundStyle(Palette.muted)
                             .padding(.horizontal).padding(.top, 12)
@@ -47,7 +47,7 @@ import MercadoCore
                              : "El producto no está en Mi lista.")
                     } actions: {
                         Button("Añadir y marcar") { apply(reference, allowAdd: true) }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(MarketActionStyle())
                             .accessibilityIdentifier("barcode-add")
                         Button("Escanear otro") { stage = .read }
                     }
@@ -64,7 +64,7 @@ import MercadoCore
                             .foregroundStyle(Palette.muted)
                         Button { stage = .read } label: {
                             Label("Escanear otro", systemImage: "barcode.viewfinder").frame(minHeight: 40)
-                        }.buttonStyle(.borderedProminent).accessibilityIdentifier("barcode-next")
+                        }.buttonStyle(MarketActionStyle()).accessibilityIdentifier("barcode-next")
                     }
                     .padding().multilineTextAlignment(.center)
                 case .error(let message):
@@ -114,8 +114,14 @@ import MercadoCore
             return
         }
         if destination == .cart {
-            if purchases.scan(reference, entry: entry) { stage = .done(reference) }
-            else { reportSaveError() }
+            guard purchases.scan(reference, entry: entry) else { return reportSaveError() }
+            stage = .saving
+            Task {
+                await purchases.waitForSync()
+                if purchases.ledger.draft?.lines.contains(where: { $0.checked && $0.references.contains(reference) }) == true {
+                    stage = .done(reference)
+                } else { reportSaveError() }
+            }
             return
         }
         if !allowAdd && !market.contains(reference.productID) {
@@ -125,12 +131,14 @@ import MercadoCore
         guard purchases.saveReference(reference) else { return reportSaveError() }
         stage = .saving
         Task {
+            await purchases.waitForSync()
+            guard purchases.reference(for: reference.barcode) == reference else { return reportSaveError() }
             if await market.markScanned(reference, allowAdd: allowAdd) {
                 stage = .done(reference)
             } else {
                 let reason = market.errorMessage ?? "Revisa la conexión y vuelve a intentarlo."
                 market.errorMessage = nil
-                stage = .error("La asociación está guardada en este iPhone. \(reason)")
+                stage = .error("La asociación se guardó. \(reason)")
             }
         }
     }
@@ -191,7 +199,7 @@ import MercadoCore
         List {
             Section {
                 Label(code.value, systemImage: "barcode").monospacedDigit()
-            } footer: { Text("Las marcas y los códigos se guardan en este iPhone.") }
+            } footer: { Text("En el mercado compartido, las marcas y los códigos son públicos.") }
             if let chosen {
                 Section("Producto") {
                     Button { productID = nil; query = "" } label: {
@@ -217,7 +225,7 @@ import MercadoCore
                 } label: {
                     Text(action).frame(maxWidth: .infinity, minHeight: 40)
                 }
-                .buttonStyle(.borderedProminent).disabled(reference == nil)
+                .buttonStyle(MarketActionStyle()).disabled(reference == nil)
                 .listRowBackground(Color.clear).accessibilityIdentifier("barcode-associate")
             } else {
                 Section("Elige el producto") {

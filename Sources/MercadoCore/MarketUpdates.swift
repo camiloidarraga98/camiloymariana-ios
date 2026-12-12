@@ -6,6 +6,7 @@ import FoundationNetworking
 enum MarketEvent: Sendable {
     case ready
     case catalog
+    case purchases
     case list(SharedShoppingList)
 
     init(data: Data) throws {
@@ -17,6 +18,7 @@ enum MarketEvent: Sendable {
         switch message.type {
         case "ready": self = .ready
         case "catalog": self = .catalog
+        case "purchases": self = .purchases
         case "list":
             guard let list = message.list else { throw CatalogError.invalidResponse }
             self = .list(try list.validated())

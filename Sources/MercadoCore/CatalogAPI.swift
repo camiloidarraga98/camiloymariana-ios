@@ -76,7 +76,7 @@ public struct LiveCatalogAPI: CatalogAPI, ItemEditing {
     public func restoreProduct(id: String) async throws {
         _ = try await execute(path: ["api", "catalog", "products", id, "restore"], method: "POST")
     }
-    private func execute(path: [String], method: String, body: Data? = nil) async throws -> (Data, HTTPURLResponse) {
+    func execute(path: [String], method: String, body: Data? = nil) async throws -> (Data, HTTPURLResponse) {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
         components.percentEncodedPath = "/" + path.map { $0.addingPercentEncoding(withAllowedCharacters: safe)! }.joined(separator: "/")

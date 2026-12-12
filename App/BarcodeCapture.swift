@@ -79,7 +79,7 @@ import VisionKit
                     Text("Buscar código").frame(maxWidth: .infinity, minHeight: 40)
                 }
                 .accessibilityIdentifier("barcode-search")
-                .buttonStyle(.borderedProminent).disabled(number.isEmpty)
+                .buttonStyle(MarketActionStyle()).disabled(number.isEmpty)
                 if DataScannerViewController.isSupported {
                     Button("Volver a la cámara") { typing = false; manual = false }
                         .frame(minHeight: 44)

@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 @MainActor final class CamiloMarianaUITests: XCTestCase {
     private func launch(extra: [String] = []) -> XCUIApplication {
@@ -28,6 +29,50 @@ import XCTest
         XCTAssertTrue(button.waitForExistence(timeout: 8))
         if !button.isHittable { app.swipeUp() }
         button.tap()
+    }
+    // An accessibility label can exist even when its ink matches the background.
+    // Check the center of the rendered button, excluding the symbol and corners.
+    private func assertLegibleAction(_ button: XCUIElement, _ title: String,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(button.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertTrue(button.label.contains(title), file: file, line: line)
+        XCTAssertTrue(button.isEnabled, file: file, line: line)
+        guard let image = button.screenshot().image.cgImage,
+              let context = CGContext(data: nil, width: image.width, height: image.height,
+                                      bitsPerComponent: 8, bytesPerRow: 4 * image.width,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = context.data?.assumingMemoryBound(to: UInt8.self) else {
+            return XCTFail("No se pudo medir el botón", file: file, line: line)
+        }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        var ink = 0, background = 0
+        for y in (image.height / 4)..<(3 * image.height / 4) {
+            for x in (2 * image.width / 5)..<(3 * image.width / 5) {
+                let i = 4 * (y * image.width + x)
+                if data[i] > 210 && data[i + 1] > 210 && data[i + 2] > 210 { ink += 1 }
+                if data[i] < 80 && data[i + 1] < 90 && data[i + 2] < 110 { background += 1 }
+            }
+        }
+        XCTAssertGreaterThan(ink, 10, "Falta el texto claro en \(title)", file: file, line: line)
+        XCTAssertGreaterThan(background, ink, "Falta el fondo oscuro en \(title)", file: file, line: line)
+    }
+
+    func testEmptyListAndCartActionsHaveVisibleText() {
+        let app = launch()
+        tapTab("Mi lista", in: app)
+        let browse = app.buttons["list-browse"]
+        assertLegibleAction(browse, "Ir al catálogo")
+        browse.tap()
+        openCategory("0:0", in: app)
+        app.buttons["product-arandanos"].tap()
+        tapTab("Compras", in: app)
+        app.buttons["purchase-new"].tap()
+        app.buttons["purchase-start"].tap()
+        XCTAssertTrue(app.buttons["purchase-finish"].waitForExistence(timeout: 10))
+        assertLegibleAction(app.buttons["purchase-import"], "Importar de Mi lista")
+        app.buttons["purchase-import"].tap()
+        XCTAssertTrue(app.buttons["import-confirm"].waitForExistence(timeout: 10))
     }
     func testCardAndRowLayoutsShowTheSameSelection() {
         let app = launch()
@@ -164,7 +209,7 @@ import XCTest
         XCTAssertTrue(app.staticTexts["1 pendiente"].exists)
     }
 
-    func testAssociateBarcodeThenRecognizeItInPrivateCart() {
+    func testAssociateBarcodeThenRecognizeItInCart() {
         let app = launch()
         openCategory("0:2", in: app)
         app.buttons["product-leche"].tap()

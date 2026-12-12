@@ -41,9 +41,11 @@ import MercadoCore
         }
         let scheduler: any CarullaReminderScheduling = (demo || localURL != nil) ? DemoCarullaScheduler() : SystemCarullaScheduler()
         _reminders = State(initialValue: CarullaReminders(storage: FileCarullaReminderPreferencesStorage(url: reminderURL), scheduler: scheduler))
-        _purchases = State(initialValue: PurchaseStore(storage: FilePurchaseLedgerStorage(url: purchaseURL)))
+        let purchases = PurchaseStore(storage: FilePurchaseLedgerStorage(url: purchaseURL),
+                                      remote: api as? any PurchaseSyncAPI)
+        _purchases = State(initialValue: purchases)
         _store = State(initialValue: MercadoStore(api: api, storage: FileListStorage(url: url),
-                                                  sharedList: api as? any ShoppingListAPI))
+                                                  sharedList: api as? any ShoppingListAPI, purchases: purchases))
     }
     var body: some Scene {
         WindowGroup {

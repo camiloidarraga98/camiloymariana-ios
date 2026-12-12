@@ -19,6 +19,7 @@ import Observation
     @ObservationIgnored private let api: any CatalogAPI
     @ObservationIgnored private let storage: any ListStorage
     @ObservationIgnored private let sharedList: (any ShoppingListAPI)?
+    @ObservationIgnored private let purchases: PurchaseStore?
     @ObservationIgnored private var fetchingList = false
     private var listRevision: Int?
     public private(set) var previousEntries: [ShoppingEntry] = []
@@ -37,7 +38,9 @@ import Observation
     public var pendingCount: Int { entries.filter { !$0.isBought }.count }
     public var boughtCount: Int { entries.filter(\.isBought).count }
 
-    public init(api: any CatalogAPI, storage: any ListStorage, sharedList: (any ShoppingListAPI)? = nil) {
+    public init(api: any CatalogAPI, storage: any ListStorage, sharedList: (any ShoppingListAPI)? = nil,
+                purchases: PurchaseStore? = nil) {
+        self.purchases = purchases
         self.api = api; self.storage = storage; self.sharedList = sharedList
         do {
             let saved = try storage.load()
@@ -59,6 +62,7 @@ import Observation
 
     public func followMarket() async {
         guard usesSharedList else { return }
+        purchases?.reload()
         let session = UUID()
         liveSession = session
         isLive = false
@@ -67,7 +71,8 @@ import Observation
             while !Task.isCancelled, session == liveSession {
                 try await Task.sleep(for: .seconds(2))
                 elapsed += 2
-                if needsRefresh || !isLive || listSyncMessage != nil || elapsed >= 30 {
+                if needsRefresh || !isLive || listSyncMessage != nil || purchases?.syncMessage != nil || elapsed >= 30 {
+                    purchases?.reload()
                     await refreshInBackground()
                     elapsed = 0
                 }
@@ -108,6 +113,10 @@ import Observation
             return
         case .ready:
             isLive = true
+            purchases?.reload()
+        case .purchases:
+            purchases?.reload()
+            return
         case .catalog:
             break
         }

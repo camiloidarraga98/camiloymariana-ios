@@ -89,6 +89,21 @@ private enum PurchaseLedgerError: Error { case malformed }
     public func load() throws -> PurchaseLedger {
         guard FileManager.default.fileExists(atPath: url.path) else { return PurchaseLedger() }
         let ledger = try JSONDecoder().decode(PurchaseLedger.self, from: Data(contentsOf: url))
+        try ledger.validate()
+        return ledger
+    }
+    public func save(_ ledger: PurchaseLedger) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        #if os(iOS)
+        try JSONEncoder().encode(ledger).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try JSONEncoder().encode(ledger).write(to: url, options: .atomic)
+        #endif
+    }
+}
+extension PurchaseLedger {
+    func validate() throws {
+        let ledger = self
         func validLines(_ lines: [PurchaseLine]) -> Bool {
             Set(lines.map(\.id)).count == lines.count &&
             lines.allSatisfy { line in
@@ -105,15 +120,6 @@ private enum PurchaseLedgerError: Error { case malformed }
               ledger.history.allSatisfy({ !$0.store.trimmed.isEmpty && !$0.lines.isEmpty &&
                   validLines($0.lines) && $0.lines.allSatisfy(\.checked) &&
                   ($0.receipt.map { !$0.amount.isNaN && $0.amount >= 0 } ?? true) }) else { throw PurchaseLedgerError.malformed }
-        return ledger
-    }
-    public func save(_ ledger: PurchaseLedger) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        #if os(iOS)
-        try JSONEncoder().encode(ledger).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        #else
-        try JSONEncoder().encode(ledger).write(to: url, options: .atomic)
-        #endif
     }
 }
 @MainActor @Observable public final class PurchaseStore {
@@ -123,14 +129,129 @@ private enum PurchaseLedgerError: Error { case malformed }
     public var error: String?
     @ObservationIgnored private let storage: any PurchaseLedgerStorage
 
-    public init(storage: any PurchaseLedgerStorage) {
+    @ObservationIgnored private let remote: (any PurchaseSyncAPI)?
+    @ObservationIgnored private var confirmed: PurchaseSnapshot?
+    @ObservationIgnored private var reading = false
+    @ObservationIgnored private var refreshRequested = false
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    public private(set) var isSaving = false
+    public private(set) var syncMessage: String?
+    public private(set) var previous = PurchaseLedger()
+    public var usesServer: Bool { remote != nil }
+    public var hasPrevious: Bool {
+        let ids = Set(ledger.history.map(\.id))
+        return previous.history.contains { !ids.contains($0.id) } ||
+            (previous.draft.map { !ids.contains($0.id) && ledger.draft?.id != $0.id } ?? false) ||
+            previous.references.contains { reference(for: $0.barcode) == nil }
+    }
+
+    public init(storage: any PurchaseLedgerStorage, remote: (any PurchaseSyncAPI)? = nil) {
         self.storage = storage
-        reload()
+        self.remote = remote
+        if remote != nil {
+            do { previous = try storage.load() }
+            catch { self.error = "No pudimos leer las compras anteriores de este iPhone. El archivo se ha conservado." }
+        } else { reload() }
     }
 
     public func reload() {
+        if usesServer { Task { await refresh() }; return }
         do { ledger = try storage.load(); storageAvailable = true; error = nil }
         catch { storageAvailable = false; self.error = "No pudimos abrir tus compras guardadas. El historial no se modificó." }
+    }
+
+    // An older private file is never used as a server cache or uploaded automatically.
+    public func importPrevious() {
+        guard usesServer, storageAvailable, !isSaving else { return }
+        var next = ledger
+        let ids = Set(next.history.map(\.id))
+        if let old = previous.draft, !ids.contains(old.id), next.draft?.id != old.id {
+            guard next.draft == nil else {
+                error = "Finaliza la compra compartida antes de incorporar el carrito anterior."
+                return
+            }
+            next.draft = old
+        }
+        let draftID = next.draft?.id
+        next.history += previous.history.filter { !ids.contains($0.id) && $0.id != draftID }
+        next.history.sort { $0.finishedAt > $1.finishedAt }
+        next.references += previous.references.filter { reference(for: $0.barcode) == nil }
+        if next != ledger { _ = commit(next) }
+    }
+
+    public func refresh() async {
+        guard let remote else { return }
+        if reading || isSaving { refreshRequested = true; return }
+        reading = true
+        defer { reading = false; refreshIfNeeded() }
+        do {
+            let state = try await remote.fetchPurchases()
+            if isSaving { refreshRequested = true; return }
+            guard state.revision >= (confirmed?.revision ?? 0) else { return }
+            accept(state)
+        } catch {
+            if !Task.isCancelled { syncMessage = "Sin conexión con las compras compartidas." }
+        }
+    }
+
+    private func accept(_ snapshot: PurchaseSnapshot) {
+        confirmed = snapshot
+        if ledger != snapshot.ledger { ledger = snapshot.ledger }
+        storageAvailable = true
+        syncMessage = nil
+    }
+
+    private func refreshIfNeeded() {
+        guard refreshRequested, !isSaving, !reading else { return }
+        refreshRequested = false
+        Task { await refresh() }
+    }
+
+    public func waitForSync() async { await saveTask?.value }
+
+    private func sendChanges(to remote: any PurchaseSyncAPI) async {
+        defer {
+            isSaving = false
+            saveTask = nil
+            refreshIfNeeded()
+        }
+        var retries = 0
+        while let base = confirmed, ledger != base.ledger {
+            let submitted = ledger
+            do {
+                let saved = try await remote.savePurchases(submitted, replacing: base)
+                if ledger == submitted { accept(saved) }
+                else if let pending = ledger.rebased(from: submitted, onto: saved.ledger) {
+                    accept(saved)
+                    ledger = pending
+                } else {
+                    accept(saved)
+                    error = "La compra cambió en otro dispositivo. Revisa el último cambio."
+                    return
+                }
+            } catch {
+                // A response may be lost after a commit. Retry only definite
+                // conflicts between independent records, never an uncertain write.
+                let conflict = (error as? CatalogError) == .http(409)
+                guard let actual = try? await remote.fetchPurchases() else {
+                    ledger = base.ledger
+                    syncMessage = "No se pudo confirmar la compra. Revisa la conexión y actualiza."
+                    self.error = syncMessage
+                    return
+                }
+                let pending = ledger.rebased(from: base.ledger, onto: actual.ledger)
+                accept(actual)
+                if pending == actual.ledger { return }
+                if conflict, retries < 2, let pending {
+                    retries += 1
+                    ledger = pending
+                    continue
+                }
+                self.error = conflict ? "Otro dispositivo cambió la compra. Revisa la versión actual e inténtalo de nuevo."
+                    : "No se confirmó el cambio. Revisa la compra compartida antes de repetirlo."
+                return
+            }
+        }
     }
 
     @discardableResult public func start(store name: String, entries: [ShoppingEntry], now: Date = .now) -> Bool {
@@ -290,6 +411,18 @@ private enum PurchaseLedgerError: Error { case malformed }
     }
     private func commit(_ next: PurchaseLedger) -> Bool {
         guard storageAvailable else { return false }
+        if let remote {
+            guard confirmed != nil, syncMessage == nil else {
+                error = "Actualiza las compras compartidas antes de hacer cambios."
+                return false
+            }
+            ledger = next
+            if !isSaving {
+                isSaving = true
+                saveTask = Task { await sendChanges(to: remote) }
+            }
+            return true
+        }
         do { try storage.save(next); ledger = next; return true }
         catch { self.error = "No pudimos guardar el cambio. Tu compra anterior sigue intacta."; return false }
     }
