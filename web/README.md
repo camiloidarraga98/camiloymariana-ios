@@ -4,7 +4,7 @@ Fuente del sitio **https://camiloymariana.co** dentro de `web/` en el mismo repo
 
 ## Archivos
 
-- `dist/index.html`, `styles.css`, `mercado.js` y `mercado-edicion.js`: interfaz web.
+- `dist/index.html`, `styles.css`, `mercado-edicion.js` y `en-vivo.js` forman la interfaz web actual.
 - `dist/productos.js`: catálogo base incluido en la fuente. No es una exportación del estado actual de la base pública.
 - `dist/identidad/` e `IDENTIDAD.md`: monograma y diseño aprobado.
 - `worker/index.mjs`: API y entrega de archivos mediante Cloudflare Worker.
@@ -15,12 +15,13 @@ Fuente del sitio **https://camiloymariana.co** dentro de `web/` en el mismo repo
 
 ## Desarrollo local
 
-Usa Node.js con `node:sqlite` disponible. No se requieren paquetes de terceros.
+Usa Node.js 24 con `node:sqlite`. La dependencia de desarrollo `ws` sirve las conexiones WebSocket del servidor local.
 
 Desde la raíz del repositorio:
 
 ```sh
 cd web
+npm ci
 node worker/build.mjs
 node --test worker/test.mjs
 npm run dev
@@ -40,12 +41,19 @@ La web y la app iPhone comparten estas rutas del dominio:
 Cualquier visitante puede usar el catálogo y la lista de la casa desde la web o desde una versión de iPhone que incluya la lista compartida. La D1 vinculada como `DB` guarda los cambios del catálogo en `catalog_changes` y la lista en `shopping_list`.
 
 - `GET /api/list` devuelve `{revision,items}`. Cada entrada guarda `id`, `name`, `category` (etiqueta), `note` opcional, `quantity` (1–99) e `isBought`. Una lista nueva comienza en la revisión 0 con cero entradas.
+- `PATCH /api/list` recibe `{before,after}` con el producto antes y después de la edición. Para seleccionar se omite `before` y para retirar se omite `after`. El Worker combina cambios en distintos productos o campos. Si alguien ya modificó el mismo campo o intentas retirar un producto que cambió, responde HTTP 409 y el cliente vuelve a leer la lista.
 - `PUT /api/list` recibe la revisión leída y la lista editada. Devuelve la revisión guardada. Si otro cliente ya cambió la lista, responde HTTP 409. El cliente vuelve a leer y muestra el cambio antes de permitir otro intento.
 - Cada dispositivo ofrece incorporar sus selecciones anteriores a la lista pública. El usuario elige cuándo hacerlo. Los productos que ya están en la lista compartida conservan su estado y cantidad.
 
+## Actualizaciones en vivo
+
+El Worker y su Durable Object `MercadoLive` comparten una sala para todos los clientes. Tras guardar en D1, el Worker envía la lista con su revisión o un aviso para volver a leer el catálogo. La web y el iPhone abren `/api/live` por WebSocket mientras están activos. Al conectarse reciben `ready` y vuelven a leer los datos. Si se pierde el canal, consultan por HTTP cada dos segundos mientras se reconectan. Una lectura periódica de respaldo cubre avisos perdidos. Los clientes descartan revisiones antiguas.
+
+Una petición HTTPS normal a `/api/live` devuelve el transporte y una referencia de la sala que permite comparar ambos dominios. Para probar cambios inicia el servidor local y abre dos navegadores independientes en la URL del preview. Para incluir el simulador de iOS usa `node worker/preview.mjs --port 8765 --host 127.0.0.1` y el esquema **CamiloMariana Local**.
+
 ## Despliegue en Cloudflare
 
-El dominio `camiloymariana.co` y la URL de `workers.dev` sirven el Worker `camiloymariana-mercado-ensayo`. Workers Builds sigue la rama `web/cloudflare-ensayo` de este repositorio con directorio raíz `web/`. El archivo `wrangler.ensayo.jsonc` identifica el Worker y su D1. El nombre «ensayo» se conservó al conectar el dominio de producción.
+El dominio `camiloymariana.co` y la URL de `workers.dev` sirven el Worker `camiloymariana-mercado-ensayo`. Workers Builds sigue la rama `web/cloudflare-ensayo` de este repositorio con directorio raíz `web/`. El archivo `wrangler.ensayo.jsonc` identifica el Worker, la base D1 y el canal `LIVE`. El nombre «ensayo» se conservó al conectar el dominio de producción.
 
 El esquema aditivo de la lista está en [0001_shopping_list.sql](drizzle/0001_shopping_list.sql). Al consultar o guardar la lista por primera vez, el Worker crea la tabla y su fila inicial si hacen falta. Las pruebas de escritura se ejecutan con SQLite en memoria. Después de un despliegue, comprueba con GET que el dominio sirve la página, el catálogo y la lista. Los archivos de Sites documentan el origen de la copia.
 

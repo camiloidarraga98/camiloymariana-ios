@@ -1,10 +1,26 @@
 import {createServer} from 'node:http';
 import {Readable} from 'node:stream';
+import {WebSocketServer, WebSocket} from 'ws';
 import worker from '../dist/server/index.js';
 import {localEnv} from './local-db.mjs';
 const env=localEnv();
 const arg=(name)=>{const i=process.argv.indexOf(name);return i<0?null:process.argv[i+1]};
-createServer(async (req,res)=>{
+const room = new WebSocketServer({noServer: true, maxPayload: 128});
+// Same worker, with an in-process room and SQLite in memory for local clients.
+env.LIVE = {
+  getByName() {
+    return {
+      async fetch(request, options) {
+        if (options?.method !== 'POST') return Response.json({transport: 'websocket', room: 'local'});
+        for (const client of room.clients) {
+          if (client.readyState === WebSocket.OPEN) client.send(options.body);
+        }
+        return new Response(null, {status: 204});
+      }
+    };
+  }
+};
+const server = createServer(async (req,res)=>{
   try {
     const method=req.method;
     const body=method==='GET'||method==='HEAD'?{}:{body:Readable.toWeb(req),duplex:'half'};
@@ -12,4 +28,20 @@ createServer(async (req,res)=>{
     res.writeHead(answer.status,Object.fromEntries(answer.headers));
     if (answer.body) Readable.fromWeb(answer.body).pipe(res); else res.end();
   } catch { res.writeHead(500);res.end('Error en la vista previa'); }
-}).listen(Number(arg('--port')||process.env.PORT||4173),arg('--host')||'0.0.0.0');
+});
+server.on('upgrade', (req, socket, head) => {
+  const {origin, host} = req.headers;
+  if (req.url !== '/api/live' || (origin && origin !== 'http://' + host)) {
+    socket.destroy();
+    return;
+  }
+  room.handleUpgrade(req, socket, head, client => {
+    client.on('error', () => client.terminate());
+    client.on('message', data => {
+      if (data.toString() === 'ping') client.send('pong');
+      else client.close(1008);
+    });
+    client.send('{"type":"ready"}');
+  });
+});
+server.listen(Number(arg('--port') || process.env.PORT || 4173), arg('--host') || '0.0.0.0');

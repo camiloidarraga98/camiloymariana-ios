@@ -8,8 +8,8 @@
 <title>Mercado · Camilo y Mariana</title>
 <link rel="icon" href="identidad/marca.svg?v=7" type="image/svg+xml">
 <link rel="stylesheet" href="identidad/identidad.css?v=7">
-<link rel="stylesheet" href="styles.css?v=7">
-<script type="module" src="mercado-edicion.js?v=8"></script>
+<link rel="stylesheet" href="styles.css?v=9">
+<script type="module" src="mercado-edicion.js?v=9"></script>
 </head>
 <body>
 <svg class="sr-only" aria-hidden="true" style="position:absolute">
@@ -21,16 +21,19 @@
 <header class="mast">
   <div class="frame mast-inner">
     <a class="wordmark" href="./" aria-label="Camilo y Mariana, inicio"><img src="identidad/marca.svg?v=7" width="45" height="36" alt=""><span>Camilo y Mariana</span></a>
+    <div class="live-status" id="live-status" role="status">
+      <span>Lista pública</span><span id="connection">Conectando…</span>
+    </div>
   </div>
 </header>
 <main id="mercado" class="frame">
   <div class="title-row">
     <h1>Mercado</h1>
     <div class="progress-ticket" aria-label="Estado de la lista">
-      <dl class="totals">
-        <div><dt>Por comprar</dt><dd id="pending-total">0</dd></div>
-        <div><dt>Comprados</dt><dd id="bought-total">0</dd></div>
-      </dl>
+      <div class="totals">
+        <button type="button" id="show-pending"><strong id="pending-total">0</strong>Por comprar</button>
+        <button type="button" id="show-bought"><strong id="bought-total">0</strong>Comprados</button>
+      </div>
       <progress id="purchase-progress" value="0" max="1" aria-label="Progreso de compra"></progress>
     </div>
   </div>
@@ -61,7 +64,6 @@
   </div>
   <p role="status" id="status" class="sr-only"></p>
   <p class="storage-message" id="catalog-error" role="status" hidden></p>
-  <p class="list-sharing">La lista de compra es pública. Los cambios se comparten con el iPhone.</p>
   <p class="storage-message" id="list-message" role="status" hidden></p>
   <button type="button" id="import-list" class="secondary-button" hidden>Incorporar mi lista anterior del navegador</button>
   <div id="catalog" class="aisles" aria-label="Catálogo"></div>
@@ -74,7 +76,10 @@
     <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><h2>Sin resultados</h2>
     <button type="button" id="reset-search" class="primary-button">Quitar filtros</button>
   </div>
-  <button type="button" id="reset-list" class="text-button" hidden>Vaciar lista</button>
+  <div class="list-actions">
+    <button type="button" id="clear-bought" class="secondary-button" hidden>Retirar comprados</button>
+    <button type="button" id="reset-list" class="text-button" hidden>Vaciar lista</button>
+  </div>
   <noscript>Activa JavaScript para usar la lista.</noscript>
 </main>
 <nav class="dock" aria-label="Vistas del mercado en celular">
@@ -107,7 +112,19 @@
     <p id="reset-description">Se retirarán todos los productos de la lista compartida en la web y en el iPhone.</p>
     <div class="dialog-actions">
       <button type="submit" value="cancel" class="secondary-button" autofocus>Cancelar</button>
-      <button type="submit" value="reset" class="primary-button">Vaciar lista</button>
+      <button type="submit" value="reset" id="confirm-reset" class="primary-button">Vaciar lista</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="note-dialog" aria-labelledby="note-title">
+  <form id="note-form">
+    <h2 id="note-title"></h2>
+    <label for="item-note">Nota para esta compra</label>
+    <input id="item-note" type="text" maxlength="512" placeholder="Por ejemplo, dos maduros y uno verde" autocomplete="off">
+    <p>Se verá en la lista pública.</p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary-button" id="cancel-note">Cancelar</button>
+      <button type="submit" class="primary-button">Guardar</button>
     </div>
   </form>
 </dialog>
