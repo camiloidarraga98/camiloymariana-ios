@@ -5,16 +5,24 @@ import MercadoCore
     @Bindable var store: MercadoStore
     let browseCatalog: () -> Void
     @State private var search = ""
+    private enum Filter { case all, pending, bought }
+    @State private var filter = Filter.all
+    @State private var editingNote: ShoppingEntry?
+    @State private var draftNote = ""
     private var visible: [ShoppingEntry] {
         let term = search.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CO"))
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        let order = Dictionary(uniqueKeysWithValues: store.catalog.products.enumerated().map { ($0.element.id, $0.offset) })
         return store.entries.filter {
-            term.isEmpty || ($0.name + " " + $0.category + " " + ($0.note ?? ""))
+            if filter == .pending && $0.isBought { return false }
+            if filter == .bought && !$0.isBought { return false }
+            return term.isEmpty || ($0.name + " " + $0.category + " " + ($0.note ?? ""))
                 .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_CO"))
                 .contains(term)
-        }
+        }.sorted { (order[$0.id] ?? .max) < (order[$1.id] ?? .max) }
     }
     var body: some View {
+        let results = visible
         List {
             Section {
                 BrandHeader(subtitle: "Lo que hace falta, a mano")
@@ -34,8 +42,18 @@ import MercadoCore
                         .tint(Palette.olive)
                         .accessibilityLabel("Progreso de compra")
                 }
-                Text(store.usesSharedList ? "Lista pública compartida con la web" : "Guardada en este iPhone")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                if store.usesSharedList {
+                    MarketConnection(store: store)
+                } else {
+                    Text("Guardada en este iPhone").font(.caption).foregroundStyle(Palette.muted)
+                }
+                if !store.entries.isEmpty {
+                    Picker("Estado de compra", selection: $filter) {
+                        Text("Todos").tag(Filter.all)
+                        Text("Pendientes").tag(Filter.pending)
+                        Text("Comprados").tag(Filter.bought)
+                    }.pickerStyle(.segmented)
+                }
                 if let message = store.listSyncMessage {
                     Text(message).font(.footnote).foregroundStyle(Palette.muted)
                     Button("Reintentar") { Task { await store.refreshList() } }
@@ -56,11 +74,17 @@ import MercadoCore
                 } description: { Text("Añade productos desde el catálogo para tu próximo mercado.") }
                 actions: { Button("Ver catálogo", action: browseCatalog).buttonStyle(.bordered) }
                 .listRowBackground(Palette.ivory)
-            } else if visible.isEmpty {
+            } else if results.isEmpty && search.isEmpty {
+                ContentUnavailableView {
+                    Label(filter == .pending ? "¡Todo comprado!" : "Aún no hay productos comprados", systemImage: "basket")
+                } description: { EmptyView() } actions: {
+                    Button("Ver todos") { filter = .all }
+                }.listRowBackground(Palette.ivory)
+            } else if results.isEmpty {
                 ContentUnavailableView.search(text: search).listRowBackground(Palette.ivory)
             } else {
-                shoppingSection("Pendientes", entries: visible.filter { !$0.isBought })
-                shoppingSection("Comprados", entries: visible.filter(\.isBought))
+                shoppingSection("Pendientes", entries: results.filter { !$0.isBought })
+                shoppingSection("Comprados", entries: results.filter(\.isBought))
             }
         }
         .listStyle(.insetGrouped)
@@ -69,6 +93,20 @@ import MercadoCore
         .navigationTitle("Mi lista").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Buscar en mi lista")
         .refreshable { await store.refreshList() }
+        .onChange(of: store.entries.isEmpty) { _, empty in
+            if empty { filter = .all }
+        }
+        .alert("Nota para esta compra", isPresented: Binding(
+            get: { editingNote != nil },
+            set: { if !$0 { editingNote = nil } }
+        ), presenting: editingNote) { item in
+            TextField("Ej. Dos maduros y uno verde", text: $draftNote)
+            Button("Cancelar", role: .cancel) {}
+            Button("Guardar") { store.setNote(for: item, note: draftNote) }
+                .disabled(store.isMutating)
+        } message: { item in
+            Text(store.usesSharedList ? "\(item.name) · Visible en la lista pública" : item.name)
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -108,11 +146,21 @@ import MercadoCore
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(entry.name), marcar como \(entry.isBought ? "pendiente" : "comprado")")
                         .accessibilityIdentifier("shopping-\(entry.id)")
-                        Stepper(value: Binding(
-                            get: { entry.quantity }, set: { store.setQuantity(id: entry.id, quantity: $0) }
-                        ), in: 1...99) {
-                            Text("Cantidad: \(entry.quantity)").font(.caption).foregroundStyle(Palette.muted)
-                        }.accessibilityLabel("Cantidad de \(entry.name)")
+                        HStack {
+                            Button {
+                                editingNote = entry
+                                draftNote = entry.note ?? ""
+                            } label: {
+                                Image(systemName: "square.and.pencil").frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Nota de \(entry.name)")
+                            Stepper(value: Binding(
+                                get: { entry.quantity }, set: { store.setQuantity(id: entry.id, quantity: $0) }
+                            ), in: 1...99) {
+                                Text("Cantidad: \(entry.quantity)").font(.caption).foregroundStyle(Palette.muted)
+                            }.accessibilityLabel("Cantidad de \(entry.name)")
+                        }
                     }
                     .disabled(store.isMutating)
                     .swipeActions {
@@ -122,5 +170,19 @@ import MercadoCore
                 }
             }.listRowBackground(Color.white.opacity(0.75))
         }
+    }
+}
+
+@MainActor struct MarketConnection: View {
+    let store: MercadoStore
+    private var status: String {
+        if store.listSyncMessage != nil { return "Sin conexión" }
+        if !store.listIsReady { return "Conectando…" }
+        return store.isLive ? "En vivo" : "Actualización periódica"
+    }
+    var body: some View {
+        Label("Lista pública · \(status)", systemImage: store.isLive ? "dot.radiowaves.left.and.right" : "arrow.triangle.2.circlepath")
+            .font(.caption)
+            .foregroundStyle(store.isLive && store.listSyncMessage == nil ? Palette.olive : Palette.muted)
     }
 }

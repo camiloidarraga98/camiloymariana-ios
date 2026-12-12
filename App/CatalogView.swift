@@ -20,6 +20,7 @@ import MercadoCore
                         .font(.caption).foregroundStyle(Palette.muted)
                         .accessibilityIdentifier("demo-label")
                 }
+                if store.usesSharedList { MarketConnection(store: store) }
                 aislePicker
             }
             .listRowBackground(Palette.ivory)

@@ -55,7 +55,7 @@ La app y la web usan el mismo dominio `https://camiloymariana.co`, sin login:
 | Quitar del catálogo | `DELETE /api/catalog/products/{id}` |
 | Deshacer | `POST /api/catalog/products/{id}/restore` |
 
-La lectura decodifica `{aisles:[{label,categories:[{key,label,items:[[id,nombre,notaOpcional],…]}]}]}`. Conserva IDs y claves del servidor; nunca calcula claves a partir de etiquetas. El pasillo `Hogar y cuidado` se presenta como `Hogar` sin alterar los datos de la API. Rechaza HTML y catálogos inválidos, muestra errores de red y permite actualizar deslizando o al volver a primer plano. No hay actualización en tiempo real por push.
+La lectura decodifica `{aisles:[{label,categories:[{key,label,items:[[id,nombre,notaOpcional],…]}]}]}`. Conserva IDs y claves del servidor. El pasillo `Hogar y cuidado` se presenta como `Hogar`. Los dispositivos activos reciben avisos del servidor cuando cambia el catálogo. También se puede actualizar deslizando o volviendo a primer plano.
 
 Después de una escritura confirmada vuelve a leer el catálogo. Si falla la respuesta de una escritura, lee una vez para reconciliar y pide revisar el resultado; no repite automáticamente POST/DELETE. Si se confirmó la escritura y solo falla la lectura posterior, informa que el cambio se guardó. Deshacer del catálogo llama a restore. Una acción nueva sustituye el Deshacer anterior; el aviso también se puede cerrar.
 
@@ -63,7 +63,9 @@ La lectura real de producción se comprobó con el mismo cliente Swift: **118 pr
 
 ## Mi lista y Demo
 
-La web y las versiones compatibles de la app comparten «Mi lista» en Cloudflare D1. Cualquier visitante puede ver y editar los productos seleccionados, sus cantidades (1–99) y la marca de comprado. Cada entrada conserva una copia del nombre, nota y categoría incluso si se oculta del catálogo. Los clientes leen y escriben `/api/list` con una revisión para detectar ediciones simultáneas. [Contrato de la lista](web/README.md#datos-y-contrato-compartido)
+La web y la app de esta rama comparten «Mi lista» en Cloudflare D1. Cualquier visitante puede ver y editar los productos seleccionados, sus cantidades (1–99), las notas de esta compra y la marca de comprado. Cada entrada conserva una copia del nombre, nota y categoría incluso si se oculta del catálogo. Las compras privadas, los importes y los recordatorios quedan en el iPhone.
+
+En primer plano, ambos clientes reciben cambios por `wss://camiloymariana.co/api/live`. La lista indica «En vivo» al conectarse. Al recuperar la conexión se leen los datos actuales. Los cambios individuales usan `PATCH /api/list`, que permite modificar campos distintos simultáneamente. Las acciones en bloque usan `PUT` con la revisión que tenía el dispositivo. [Contrato de la lista](web/README.md#datos-y-contrato-compartido)
 
 Quienes tenían una lista local pueden incorporarla desde su dispositivo. El usuario decide si comparte esos productos. El modo Demo usa una lista local separada y un catálogo de ejemplo en memoria. El esquema Local usa un servidor en localhost durante el desarrollo.
 
@@ -86,7 +88,7 @@ python3 -m pip install --target .tooling/python openstep-parser==2.0.3
 python3 Tools/validate_project.py
 ```
 
-Hay **26 pruebas Swift pasadas**, incluidas dos de aceptación con clientes de contrato independientes, y una comprobación HTTP local de ida y vuelta. Consulta [Validation/RESULTS.md](Validation/RESULTS.md) para evidencias y límites. El adaptador `LinuxObservationCompatibility.swift` resuelve un símbolo ausente del runtime Linux de Swift 6.0.3; no se compila en Apple. El problema está documentado [en Swift](https://github.com/swiftlang/swift/pull/77890).
+Las pruebas Swift cubren catálogo, cambios de lista, compras privadas y recordatorios. Consulta [Validation/RESULTS.md](Validation/RESULTS.md) para las evidencias iniciales. El adaptador `LinuxObservationCompatibility.swift` resuelve un símbolo ausente del runtime Linux de Swift 6.0.3. El problema está documentado [en Swift](https://github.com/swiftlang/swift/pull/77890).
 
 ## Mac, dispositivo y distribución
 

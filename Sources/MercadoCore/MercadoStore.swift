@@ -16,6 +16,11 @@ import Observation
     private var listRevision: Int?
     private var previousEntries: [ShoppingEntry] = []
     public private(set) var listSyncMessage: String?
+    public private(set) var isLive = false
+    @ObservationIgnored private var needsRefresh = false
+    @ObservationIgnored private var refreshingInBackground = false
+    @ObservationIgnored private var catalogReadVersion = 0
+    @ObservationIgnored private var liveSession = UUID()
     public var usesSharedList: Bool { sharedList != nil }
     public var listIsReady: Bool { !usesSharedList || listRevision != nil }
     public var hasPreviousList: Bool { !previousEntries.isEmpty }
@@ -37,11 +42,92 @@ import Observation
 
     public func refresh() async {
         guard !isLoading, !isMutating else { return }
+        catalogReadVersion += 1
         isLoading = true
         defer { isLoading = false }
         do { catalog = try await api.fetchCatalog().validated(); hasLoaded = true }
         catch { errorMessage = error.localizedDescription }
         await refreshList()
+    }
+
+    public func followMarket() async {
+        guard usesSharedList else { return }
+        let session = UUID()
+        liveSession = session
+        isLive = false
+        let recovery = Task {
+            var elapsed = 0
+            while !Task.isCancelled, session == liveSession {
+                try await Task.sleep(for: .seconds(2))
+                elapsed += 2
+                if needsRefresh || !isLive || listSyncMessage != nil || elapsed >= 30 {
+                    await refreshInBackground()
+                    elapsed = 0
+                }
+            }
+        }
+        defer {
+            recovery.cancel()
+            if session == liveSession { isLive = false }
+        }
+        guard let source = api as? any MarketEventSource else {
+            await withTaskCancellationHandler {
+                _ = await recovery.result
+            } onCancel: { recovery.cancel() }
+            return
+        }
+        var delay = 1
+        while !Task.isCancelled, session == liveSession {
+            do {
+                try await source.listen { event in
+                    guard session == self.liveSession, !Task.isCancelled else { return }
+                    if case .ready = event { delay = 1 }
+                    self.receive(event)
+                }
+            } catch {
+                // HTTP polling continues independently while the socket reconnects.
+            }
+            guard session == liveSession, !Task.isCancelled else { return }
+            isLive = false
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            delay = min(30, delay * 2)
+        }
+    }
+
+    func receive(_ event: MarketEvent) {
+        switch event {
+        case .list(let snapshot):
+            acceptList(snapshot)
+            return
+        case .ready:
+            isLive = true
+        case .catalog:
+            break
+        }
+        // The first read after subscribing closes the gap during reconnection.
+        needsRefresh = true
+        Task { await refreshInBackground() }
+    }
+
+    private func refreshInBackground() async {
+        guard !isMutating, !isLoading, !refreshingInBackground, !fetchingList else { return }
+        refreshingInBackground = true
+        let version = catalogReadVersion
+        defer { refreshingInBackground = false }
+        needsRefresh = false
+        async let currentCatalog = api.fetchCatalog()
+        await refreshList()
+        do {
+            let updated = try await currentCatalog.validated()
+            guard version == catalogReadVersion, !needsRefresh, !isMutating, !isLoading, !Task.isCancelled else {
+                needsRefresh = true
+                return
+            }
+            if updated != catalog { catalog = updated }
+            hasLoaded = true
+        } catch {
+            if !Task.isCancelled { needsRefresh = true }
+        }
     }
 
     public func refreshList() async {
@@ -60,10 +146,11 @@ import Observation
 
     private func acceptList(_ list: SharedShoppingList) {
         guard list.revision >= (listRevision ?? 0) else { return }
-        if list.revision != listRevision, case .list = undoAction { dismissNotice() }
+        listSyncMessage = nil
+        if list.revision == listRevision { return }
+        if case .list = undoAction { dismissNotice() }
         listRevision = list.revision
         entries = list.items
-        listSyncMessage = nil
     }
 
     public func importPreviousList() async {
@@ -122,10 +209,12 @@ import Observation
     }
 
     private func refreshAfterMutation() async {
+        catalogReadVersion += 1
         do { catalog = try await api.fetchCatalog().validated(); hasLoaded = true }
         catch { errorMessage = "El cambio se guardó, pero no pudimos actualizar el catálogo. Desliza para actualizar. \(error.localizedDescription)" }
     }
     private func reconcileUnconfirmedMutation(_ error: Error) async {
+        catalogReadVersion += 1
         // A lost response can follow a successful write. Read once, never repeat the write.
         if let latest = try? await api.fetchCatalog().validated() { catalog = latest; hasLoaded = true }
         errorMessage = "No pudimos confirmar el cambio. Revisa el catálogo antes de repetirlo. \(error.localizedDescription)"
@@ -135,40 +224,60 @@ import Observation
     public func toggleProduct(_ product: Product, category: String) {
         guard !isMutating else { return }
         if contains(product.id) { removeFromList(id: product.id) }
-        else { commitList(entries + [ShoppingEntry(product: product, category: category)], message: "\(product.name) se añadió a tu lista") }
+        else { commitList(entries + [ShoppingEntry(product: product, category: category)], message: "\(product.name) se añadió a tu lista", id: product.id) }
     }
     public func removeFromList(id: String) {
-        guard !isMutating else { return }
-        commitList(entries.filter { $0.id != id }, message: "Producto retirado de tu lista")
+        guard !isMutating, contains(id) else { return }
+        commitList(entries.filter { $0.id != id }, message: "Producto retirado de tu lista", id: id)
     }
     public func toggleBought(id: String) {
         guard !isMutating else { return }
         var next = entries
         guard let index = next.firstIndex(where: { $0.id == id }) else { return }
         next[index].isBought.toggle()
-        commitList(next, message: next[index].isBought ? "Marcado como comprado" : "Marcado como pendiente")
+        commitList(next, message: next[index].isBought ? "Marcado como comprado" : "Marcado como pendiente", id: id)
     }
     public func setQuantity(id: String, quantity: Int) {
         guard !isMutating, (1...99).contains(quantity) else { return }
         var next = entries
         guard let index = next.firstIndex(where: { $0.id == id }), next[index].quantity != quantity else { return }
         next[index].quantity = quantity
-        commitList(next, message: "Cantidad actualizada")
+        commitList(next, message: "Cantidad actualizada", id: id)
+    }
+    public func setNote(for original: ShoppingEntry, note: String) {
+        let cleaned = note.trimmed
+        guard !isMutating, cleaned != (original.note ?? "") else { return }
+        guard cleaned.utf16.count <= 512 else {
+            errorMessage = "Escribe una nota de hasta 512 caracteres."
+            return
+        }
+        var next = entries
+        guard let index = next.firstIndex(where: { $0.id == original.id }), next[index].note == original.note else {
+            errorMessage = "La nota cambió en otro dispositivo. Revisa el producto."
+            return
+        }
+        next[index].note = cleaned.isEmpty ? nil : cleaned
+        commitList(next, message: "Nota actualizada", id: original.id)
     }
     public func clearBought() {
         guard !isMutating, boughtCount > 0 else { return }
         commitList(entries.filter { !$0.isBought }, message: "Comprados retirados de tu lista")
     }
-    private func commitList(_ next: [ShoppingEntry], message: String) {
+    private func commitList(_ next: [ShoppingEntry], message: String, id: String? = nil) {
         if let sharedList {
             guard let listRevision else { return }
             let previous = entries
             let change = SharedShoppingList(revision: listRevision, items: next)
+            let edit = id.map { key in
+                ItemEdit(before: previous.first { $0.id == key }, after: next.first { $0.id == key })
+            }
             isMutating = true
             Task {
                 defer { isMutating = false }
-                guard await saveShared(change, using: sharedList) else { return }
-                undoAction = .list(previous)
+                guard await saveShared(change, using: sharedList, edit: edit) else { return }
+                // An unrelated purchase may have landed before this edit. An undo
+                // must never restore an older copy over that person's work.
+                undoAction = self.listRevision == listRevision + 1 ? .list(previous) : nil
                 notice = message
             }
             return
@@ -178,12 +287,16 @@ import Observation
             undoAction = .list(entries); entries = next; notice = message
         } catch { errorMessage = "No pudimos guardar tu lista. \(error.localizedDescription)" }
     }
-    private func saveShared(_ change: SharedShoppingList, using sharedList: any ShoppingListAPI) async -> Bool {
+    private func saveShared(_ change: SharedShoppingList, using sharedList: any ShoppingListAPI, edit: ItemEdit? = nil) async -> Bool {
         do {
-            acceptList(try await sharedList.saveList(change))
+            if let edit, let editor = sharedList as? any ItemEditing {
+                acceptList(try await editor.editItem(edit))
+            } else {
+                acceptList(try await sharedList.saveList(change))
+            }
             return true
         } catch {
-            // A lost response may follow a committed write. Read the state without repeating the PUT.
+            // A lost response may follow a committed write. Reconcile without resubmitting it.
             if let latest = try? await sharedList.fetchList() { acceptList(latest) }
             else { listSyncMessage = "No se pudo actualizar la lista compartida. Desliza para reintentar." }
             if (error as? CatalogError) == .http(409) {

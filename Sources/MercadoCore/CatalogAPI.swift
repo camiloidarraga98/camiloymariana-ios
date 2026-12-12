@@ -31,9 +31,9 @@ public struct URLSessionTransport: HTTPTransport {
     }
 }
 
-public struct LiveCatalogAPI: CatalogAPI, ShoppingListAPI {
+public struct LiveCatalogAPI: CatalogAPI, ItemEditing {
     public static let productionURL = URL(string: "https://camiloymariana.co")!
-    private let baseURL: URL
+    let baseURL: URL
     private let transport: any HTTPTransport
     public init(baseURL: URL = productionURL, transport: any HTTPTransport = URLSessionTransport()) {
         self.baseURL = baseURL; self.transport = transport
@@ -52,6 +52,9 @@ public struct LiveCatalogAPI: CatalogAPI, ShoppingListAPI {
         let updated = try await requestList(method: "PUT", body: JSONEncoder().encode(list))
         guard updated.revision > list.revision else { throw CatalogError.invalidResponse }
         return updated
+    }
+    func editItem(_ edit: ItemEdit) async throws -> SharedShoppingList {
+        try await requestList(method: "PATCH", body: JSONEncoder().encode(edit))
     }
     private func requestList(method: String, body: Data? = nil) async throws -> SharedShoppingList {
         let (data, response) = try await execute(path: ["api", "list"], method: method, body: body)

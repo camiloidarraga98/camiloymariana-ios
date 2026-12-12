@@ -3,7 +3,7 @@ import Foundation
 public struct ShoppingEntry: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let name: String
-    public let note: String?
+    public var note: String?
     public let category: String
     public var quantity: Int
     public var isBought: Bool
@@ -34,6 +34,15 @@ public struct SharedShoppingList: Codable, Equatable, Sendable {
 public protocol ShoppingListAPI: Sendable {
     func fetchList() async throws -> SharedShoppingList
     func saveList(_ list: SharedShoppingList) async throws -> SharedShoppingList
+}
+
+struct ItemEdit: Encodable, Sendable {
+    let before: ShoppingEntry?
+    let after: ShoppingEntry?
+}
+
+protocol ItemEditing: ShoppingListAPI {
+    func editItem(_ edit: ItemEdit) async throws -> SharedShoppingList
 }
 
 @MainActor public protocol ListStorage {

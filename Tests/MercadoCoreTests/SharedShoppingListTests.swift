@@ -21,6 +21,11 @@ private struct WebList: Codable {
     var items: [WebItem]
 }
 
+private struct WebEdit: Decodable {
+    let before: WebItem?
+    let after: WebItem?
+}
+
 private actor ShoppingListServer: HTTPTransport {
     private(set) var list = WebList(revision: 0, items: [])
     private var loseWriteResponse = false
@@ -42,6 +47,27 @@ private actor ShoppingListServer: HTTPTransport {
             data = try JSONEncoder().encode(Catalog.demo())
         case ("GET", "/api/list"):
             data = try JSONEncoder().encode(list)
+        case ("PATCH", "/api/list"):
+            let edit = try JSONDecoder().decode(WebEdit.self, from: XCTUnwrap(request.httpBody))
+            let id = try XCTUnwrap((edit.before ?? edit.after)?.id)
+            let current = list.items.first { $0.id == id }
+            if current == edit.before {
+                list.items.removeAll { $0.id == id }
+                if let after = edit.after { list.items.append(after) }
+                list.revision += 1
+            } else if let old = edit.before, let new = edit.after, var item = current,
+                      old.quantity == item.quantity, new.quantity != old.quantity {
+                item.quantity = new.quantity
+                list.items = list.items.map { $0.id == id ? item : $0 }
+                list.revision += 1
+            } else {
+                status = 409
+            }
+            if loseWriteResponse {
+                loseWriteResponse = false
+                throw URLError(.networkConnectionLost)
+            }
+            data = try JSONEncoder().encode(list)
         case ("PUT", "/api/list"):
             let input = try JSONDecoder().decode(WebList.self, from: XCTUnwrap(request.httpBody))
             if input.revision == list.revision {
@@ -61,6 +87,24 @@ private actor ShoppingListServer: HTTPTransport {
             httpVersion: nil, headerFields: ["Content-Type": "application/json"]))
         return (data, response)
     }
+}
+
+private struct ReconnectingCatalog: CatalogAPI, MarketEventSource {
+    let source: LiveCatalogAPI
+    let attempts: Counter
+    @MainActor final class Counter { var count = 0 }
+
+    @MainActor func listen(_ receive: (MarketEvent) -> Void) async throws {
+        attempts.count += 1
+        if attempts.count == 1 { throw URLError(.networkConnectionLost) }
+        receive(.ready)
+        try await Task.sleep(for: .seconds(30))
+    }
+
+    func fetchCatalog() async throws -> Catalog { try await source.fetchCatalog() }
+    func createProduct(name: String, category: String) async throws { throw URLError(.unsupportedURL) }
+    func hideProduct(id: String) async throws { throw URLError(.unsupportedURL) }
+    func restoreProduct(id: String) async throws { throw URLError(.unsupportedURL) }
 }
 
 @MainActor final class SharedShoppingListTests: XCTestCase {
@@ -107,7 +151,7 @@ private actor ShoppingListServer: HTTPTransport {
         XCTAssertNil(phone.errorMessage)
     }
 
-    func testStaleQuantityEditPreservesWebPurchaseAndReloadsThePhone() async throws {
+    func testConcurrentQuantityAndPurchaseMergeWithoutUndoingTheOtherChange() async throws {
         let server = ShoppingListServer()
         let phone = store(server)
         await phone.refresh()
@@ -118,11 +162,12 @@ private actor ShoppingListServer: HTTPTransport {
         await finishWrite(phone)
 
         let persisted = await server.list
-        XCTAssertEqual(persisted.revision, 2)
+        XCTAssertEqual(persisted.revision, 3)
         XCTAssertTrue(try XCTUnwrap(persisted.items.first).isBought)
-        XCTAssertEqual(phone.entries.first?.quantity, 1)
+        XCTAssertEqual(phone.entries.first?.quantity, 9)
         XCTAssertEqual(phone.boughtCount, 1)
-        XCTAssertNotNil(phone.errorMessage)
+        XCTAssertNil(phone.errorMessage)
+        XCTAssertFalse(phone.canUndo)
     }
 
     func testUndoCannotRevertAnotherClientsEdit() async throws {
@@ -175,5 +220,71 @@ private actor ShoppingListServer: HTTPTransport {
         let persisted = await server.list
         XCTAssertEqual(persisted.revision, 1)
         XCTAssertEqual(phone.entries.map(\.id), [product.id])
+    }
+
+    func testIncomingEventsApplyImmediatelyAndOldSnapshotsCannotRewindTheList() async throws {
+        let server = ShoppingListServer()
+        let phone = store(server)
+        await phone.refresh()
+        phone.toggleProduct(product, category: category)
+        await finishWrite(phone)
+        XCTAssertTrue(phone.canUndo)
+        let item = try XCTUnwrap(phone.entries.first)
+        let json = #"{"type":"list","list":{"revision":3,"items":[{"id":"limon","name":"Limón","category":"Frutas y verduras","quantity":2,"note":"Verdes","isBought":true}]}}"#
+        phone.receive(try MarketEvent(data: Data(json.utf8)))
+        phone.receive(.list(SharedShoppingList(revision: 2, items: [])))
+        await phone.refreshList()
+        XCTAssertEqual(phone.boughtCount, 1)
+        XCTAssertEqual(phone.entries.first?.note, "Verdes")
+        XCTAssertFalse(phone.canUndo)
+        phone.setNote(for: item, note: "Cambio atrasado")
+        XCTAssertNotNil(phone.errorMessage)
+        XCTAssertEqual(phone.entries.first?.note, "Verdes")
+        XCTAssertThrowsError(try MarketEvent(data: Data(#"{"type":"list","list":{"revision":4}}"#.utf8)))
+    }
+
+    func testNoteAppliesOnlyToThisPurchase() async throws {
+        let server = ShoppingListServer()
+        let phone = store(server)
+        await phone.refresh()
+        phone.toggleProduct(product, category: category)
+        await finishWrite(phone)
+        phone.setNote(for: try XCTUnwrap(phone.entries.first), note: "  Sin semillas  ")
+        await finishWrite(phone)
+        let saved = await server.list
+        XCTAssertEqual(saved.items.first?.note, "Sin semillas")
+        XCTAssertEqual(product.note, "Por unidad")
+        phone.setNote(for: try XCTUnwrap(phone.entries.first), note: " ")
+        await finishWrite(phone)
+        XCTAssertNil(phone.entries.first?.note)
+    }
+
+    func testSocketUsesTheSameOriginAsTheCatalogAndList() async {
+        XCTAssertEqual(LiveCatalogAPI().liveURL?.absoluteString, "wss://camiloymariana.co/api/live")
+        let local = LiveCatalogAPI(baseURL: URL(string: "http://localhost:8765")!)
+        XCTAssertEqual(local.liveURL?.absoluteString, "ws://localhost:8765/api/live")
+    }
+
+    func testReconnectReadsPurchasesMadeWhileDisconnectedAndCancelsWithTheScene() async throws {
+        let server = ShoppingListServer()
+        let api = LiveCatalogAPI(baseURL: URL(string: "https://local.invalid")!, transport: server)
+        let attempts = ReconnectingCatalog.Counter()
+        let phone = MercadoStore(api: ReconnectingCatalog(source: api, attempts: attempts),
+                                 storage: MemoryListStorage(), sharedList: api)
+        await phone.refresh()
+        let subscription = Task { await phone.followMarket() }
+        defer { subscription.cancel() }
+        let item = ShoppingEntry(product: product, category: category, quantity: 2, isBought: true)
+        _ = try await api.saveList(SharedShoppingList(revision: 0, items: [item]))
+        let deadline = ContinuousClock.now + .seconds(4)
+        while (!phone.isLive || phone.entries.isEmpty) && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(attempts.count, 2)
+        XCTAssertTrue(phone.isLive)
+        XCTAssertEqual(phone.entries, [item])
+        subscription.cancel()
+        await subscription.value
+        XCTAssertFalse(phone.isLive)
     }
 }

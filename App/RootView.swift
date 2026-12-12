@@ -54,11 +54,7 @@ enum AppTab: Hashable { case catalog, list, purchases }
         .tint(Palette.night)
         .task { if !store.hasLoaded { await store.refresh() } }
         .task(id: phase) {
-            guard phase == .active, store.usesSharedList else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
-                await store.refreshList()
-            }
+            if phase == .active { await store.followMarket() }
         }
         .task { await reminders.refresh() }
         .onChange(of: phase) { _, newPhase in
