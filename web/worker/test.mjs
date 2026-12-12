@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {readFile} from 'node:fs/promises';
 import worker from '../dist/server/index.js';
 import {localEnv} from './local-db.mjs';
 const url='https://camiloymariana.co';
@@ -35,6 +36,18 @@ test('hide and restore original products, reject unknown and invalid inputs',asy
 test('static pages and module load without credentials',async()=>{
  const r=await request(localEnv(),'/');assert.equal(r.status,200);assert((await r.text()).includes('Añadir producto'));
  const a=await request(localEnv(),'/mercado-edicion.js?v=7');assert.equal(a.status,200);assert.match(a.headers.get('content-type'),/javascript/);
+});
+
+test('the two market illustrations are served intact with or without a query string', async () => {
+  for (const name of ['mercado', 'categorias']) {
+    const path = '/identidad/' + name + '.webp';
+    const image = await request(localEnv(),path + '?v=1');
+    assert.equal(image.headers.get('Content-Type'), 'image/webp');
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), await readFile(new URL('../dist' + path, import.meta.url)));
+    const head = await request(localEnv(),path,'HEAD');
+    assert.equal(head.status, 200);
+    assert.equal(head.body, null);
+  }
 });
 
 const lemon = {id: 'limon', name: 'Limón', note: null, category: 'Frutas y verduras', quantity: 1, isBought: false};

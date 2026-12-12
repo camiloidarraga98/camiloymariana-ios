@@ -170,6 +170,14 @@ async function shoppingList(request, env) {
   });
 }
 
+function decodeImage(base64) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(base64);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; ++i) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
 const market = {
   async fetch(request, env) {
     const { pathname, origin } = new URL(request.url);
@@ -178,8 +186,10 @@ const market = {
       if (method !== 'GET' && method !== 'HEAD') return new Response('Method not allowed',{status:405});
       const asset = staticFiles[pathname === '/' ? '/index.html' : pathname];
       if (!asset) return new Response('No encontrado',{status:404});
-      return new Response(method === 'HEAD' ? null : asset[1], {headers:{
-        'Content-Type': asset[0], 'Cache-Control': 'no-cache', 'X-Mercado-Hosting':'cloudflare-worker',
+      const image = asset[0] === 'image/webp';
+      const body = method === 'HEAD' ? null : image ? decodeImage(asset[1]) : asset[1];
+      return new Response(body, {headers:{
+        'Content-Type': asset[0], 'Cache-Control': image ? 'public, max-age=86400' : 'no-cache', 'X-Mercado-Hosting':'cloudflare-worker',
         'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
         'Content-Security-Policy':`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' ${origin.replace(/^http/, 'ws')}; object-src 'none'; base-uri 'none'; form-action 'self'`,
       }});

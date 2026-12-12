@@ -7,6 +7,7 @@ Fuente del sitio **https://camiloymariana.co** dentro de `web/` en el mismo repo
 - `dist/index.html`, `styles.css`, `mercado-edicion.js` y `en-vivo.js` forman la interfaz web actual.
 - `dist/productos.js`: catálogo base incluido en la fuente. No es una exportación del estado actual de la base pública.
 - `dist/identidad/` e `IDENTIDAD.md`: monograma y diseño aprobado.
+- `dist/identidad/mercado.webp` y `categorias.webp` contienen las ilustraciones de la cabecera y del catálogo. La cuadrícula de 4 × 4 sigue el orden de las claves 0:0 a 0:7 y 1:0 a 1:5. Las últimas dos posiciones son la canasta y la lista. El Worker las entrega desde el propio dominio.
 - `worker/index.mjs`: API y entrega de archivos mediante Cloudflare Worker.
 - `worker/build.mjs`: genera `dist/server/index.js` con API, catálogo base y archivos estáticos.
 - `worker/local-db.mjs`, `preview.mjs` y `test.mjs`: ejecución y pruebas locales con una base en memoria.
