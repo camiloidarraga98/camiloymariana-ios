@@ -7,6 +7,9 @@ for (const [file,type] of Object.entries({
  'en-vivo.js':'text/javascript; charset=utf-8',
  'identidad/marca.svg':'image/svg+xml; charset=utf-8',
 })) assets['/'+file]=[type,await readFile(new URL('../dist/'+file,import.meta.url),'utf8')];
+for (const file of ['identidad/mercado.webp', 'identidad/categorias.webp']) {
+  assets['/'+file]=['image/webp',await readFile(new URL('../dist/'+file,import.meta.url),'base64')];
+}
 const baseCode=assets['/productos.js'][1].replace(/^export const aisles\s*=\s*/,'const baseAisles=');
 const listSchema = await readFile(new URL('../drizzle/0001_shopping_list.sql', import.meta.url), 'utf8');
 const listMigration = listSchema.trim().split(/;[ \t]*(?:\r?\n|$)/).map(sql => sql.trim()).filter(Boolean);

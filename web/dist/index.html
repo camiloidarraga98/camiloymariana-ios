@@ -8,82 +8,110 @@
 <title>Mercado · Camilo y Mariana</title>
 <link rel="icon" href="identidad/marca.svg?v=7" type="image/svg+xml">
 <link rel="stylesheet" href="identidad/identidad.css?v=7">
-<link rel="stylesheet" href="styles.css?v=9">
-<script type="module" src="mercado-edicion.js?v=9"></script>
+<link rel="stylesheet" href="styles.css?v=10">
+<script type="module" src="mercado-edicion.js?v=10"></script>
 </head>
 <body>
 <svg class="sr-only" aria-hidden="true" style="position:absolute">
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.2 4.2"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 5h12M9 12h12M9 19h12M3 5l1 1 2-2m-3 8 1 1 2-2m-3 8 1 1 2-2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M3 21 15 9M6 18C1 10 9 5 21 3c0 10-5 20-15 15Z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m2 11 10-8 10 8M5 10v10h5v-6h4v6h5V10"/></symbol>
+  <symbol id="i-basket" viewBox="0 0 24 24"><path d="M2 10h20l-2 10H4L2 10Zm4 0 4-6m8 6-4-6m-5 9v4m6-4v4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
 </svg>
 <a class="skip-link" href="#mercado">Ir al mercado</a>
 <header class="mast">
   <div class="frame mast-inner">
     <a class="wordmark" href="./" aria-label="Camilo y Mariana, inicio"><img src="identidad/marca.svg?v=7" width="45" height="36" alt=""><span>Camilo y Mariana</span></a>
+    <nav class="view-switch" aria-label="Vistas del mercado">
+      <button type="button" id="catalog-button" aria-controls="catalog" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Catálogo<span class="count" id="catalog-total"></span></button>
+      <button type="button" id="list-button" aria-controls="shopping-list" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Mi lista<span class="count" id="list-total">0</span></button>
+    </nav>
     <div class="live-status" id="live-status" role="status">
       <span>Lista pública</span><span id="connection">Conectando…</span>
     </div>
   </div>
 </header>
-<main id="mercado" class="frame">
-  <div class="title-row">
-    <h1>Mercado</h1>
-    <div class="progress-ticket" aria-label="Estado de la lista">
-      <div class="totals">
-        <button type="button" id="show-pending"><strong id="pending-total">0</strong>Por comprar</button>
-        <button type="button" id="show-bought"><strong id="bought-total">0</strong>Comprados</button>
+<main id="mercado" class="frame" data-view="catalog">
+  <div class="hero">
+    <img src="identidad/mercado.webp?v=1" alt="" class="harvest" fetchpriority="high">
+    <h1 id="headline">Mercado <em>de la casa</em></h1>
+    <div class="toolbar">
+      <div class="search-field">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <label class="sr-only" for="search">Buscar producto</label>
+        <input id="search" type="search" placeholder="Buscar producto, p. ej. limón" autocomplete="off" enterkeyhint="search">
+        <button type="button" id="clear-search" class="icon-button" aria-label="Borrar búsqueda" hidden>×</button>
       </div>
-      <progress id="purchase-progress" value="0" max="1" aria-label="Progreso de compra"></progress>
-    </div>
-  </div>
-  <div class="toolbar">
-    <div class="search-field">
-      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-      <label class="sr-only" for="search">Buscar producto</label>
-      <input id="search" type="search" placeholder="Buscar producto, p. ej. limón" autocomplete="off" enterkeyhint="search">
-      <button type="button" id="clear-search" class="icon-button" aria-label="Borrar búsqueda" hidden>×</button>
-    </div>
-    <nav class="view-switch" aria-label="Vistas del mercado">
-      <button type="button" id="catalog-button" aria-controls="catalog" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Catálogo<span class="count" id="catalog-total"></span></button>
-      <button type="button" id="list-button" aria-controls="shopping-list" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Mi lista<span class="count" id="list-total">0</span></button>
-    </nav>
-  </div>
-  <div class="actions">
-    <div class="filters" role="group" aria-label="Filtrar por pasillo">
-      <button type="button" data-aisle="all" aria-pressed="true">Todo</button>
-      <button type="button" data-aisle="0" aria-pressed="false">Alimentos</button>
-      <button type="button" data-aisle="1" aria-pressed="false">Hogar</button>
-    </div>
-    <button type="button" class="new-product" id="new-product" disabled><span aria-hidden="true">+</span> Añadir producto</button>
-    <div class="filters state-filters" id="list-filters" role="group" aria-label="Filtrar por estado de compra" hidden>
-      <button type="button" data-status="all" aria-pressed="true">Todos</button>
-      <button type="button" data-status="pending" aria-pressed="false">Pendientes</button>
-      <button type="button" data-status="bought" aria-pressed="false">Comprados</button>
+      <button type="button" class="new-product" id="new-product" aria-label="Añadir producto" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Añadir<span class="add-object"> producto</span></span></button>
     </div>
   </div>
   <p role="status" id="status" class="sr-only"></p>
   <p class="storage-message" id="catalog-error" role="status" hidden></p>
   <p class="storage-message" id="list-message" role="status" hidden></p>
   <button type="button" id="import-list" class="secondary-button" hidden>Incorporar mi lista anterior del navegador</button>
-  <div id="catalog" class="aisles" aria-label="Catálogo"></div>
-  <div id="shopping-list" class="aisles" aria-label="Mi lista" hidden></div>
-  <div class="empty" id="empty-list" hidden>
-    <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg><h2>Lista vacía</h2>
-    <button type="button" id="browse-catalog" class="primary-button">Ir al catálogo</button>
-  </div>
-  <div class="empty" id="empty-search" hidden>
-    <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><h2>Sin resultados</h2>
-    <button type="button" id="reset-search" class="primary-button">Quitar filtros</button>
-  </div>
-  <div class="list-actions">
-    <button type="button" id="clear-bought" class="secondary-button" hidden>Retirar comprados</button>
-    <button type="button" id="reset-list" class="text-button" hidden>Vaciar lista</button>
+  <div class="workspace">
+    <aside class="ticket" aria-label="Estado de la lista">
+      <h2><svg class="icon" aria-hidden="true"><use href="#i-basket"/></svg><span id="ticket-title">Mi lista</span><span id="ticket-count" class="count">0</span></h2>
+      <div class="progress-ticket">
+        <div class="totals">
+          <button type="button" id="show-pending"><strong id="pending-total">0</strong>Por comprar</button>
+          <button type="button" id="show-bought"><strong id="bought-total">0</strong>Comprados</button>
+        </div>
+        <progress id="purchase-progress" value="0" max="1" aria-label="Progreso de compra"></progress>
+      </div>
+      <div id="basket-empty">
+        <span class="illustration checklist" aria-hidden="true"></span>
+        <h3>Tu lista está vacía</h3><p>Elige una categoría y toca <b>+</b> para añadir productos a la lista.</p>
+      </div>
+      <ul id="basket-preview" aria-label="Últimos productos seleccionados"></ul>
+      <button type="button" id="open-list" class="primary-button">Ver mi lista<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <button type="button" id="add-more" class="primary-button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Añadir desde el catálogo</button>
+    </aside>
+    <div class="shelves">
+      <div class="actions" id="actions">
+        <button type="button" id="all-categories" hidden><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>Volver a categorías</button>
+        <div class="filters" role="group" aria-label="Filtrar por pasillo">
+          <button type="button" data-aisle="all" aria-pressed="true">Todo</button>
+          <button type="button" data-aisle="0" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg>Alimentos</button>
+          <button type="button" data-aisle="1" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg>Hogar</button>
+        </div>
+        <div id="layouts" role="group" aria-label="Presentación del catálogo">
+          <button type="button" data-layout="grid" aria-label="Ver tarjetas" title="Ver tarjetas" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg></button>
+          <button type="button" data-layout="rows" aria-label="Ver filas" title="Ver filas" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-rows"/></svg></button>
+        </div>
+        <div class="filters state-filters" id="list-filters" role="group" aria-label="Filtrar por estado de compra" hidden>
+          <button type="button" data-status="all" aria-pressed="true">Todos</button>
+          <button type="button" data-status="pending" aria-pressed="false">Pendientes</button>
+          <button type="button" data-status="bought" aria-pressed="false">Comprados</button>
+        </div>
+      </div>
+      <div id="catalog" class="aisles" aria-label="Catálogo"></div>
+      <div id="shopping-list" class="aisles" aria-label="Mi lista" hidden></div>
+      <div class="empty" id="empty-list" hidden>
+        <span class="illustration checklist" aria-hidden="true"></span><h2>Tu lista está vacía</h2>
+        <p>Añade productos desde el catálogo para empezar.</p>
+        <button type="button" id="browse-catalog" class="primary-button">Ir al catálogo<svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      </div>
+      <div class="empty" id="empty-search" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><h2>Sin resultados</h2>
+        <button type="button" id="reset-search" class="primary-button">Quitar filtros</button>
+      </div>
+      <div class="list-actions">
+        <button type="button" id="clear-bought" class="secondary-button" hidden>Retirar comprados</button>
+        <button type="button" id="reset-list" class="text-button" hidden>Vaciar lista</button>
+      </div>
+    </div>
   </div>
   <noscript>Activa JavaScript para usar la lista.</noscript>
 </main>
 <nav class="dock" aria-label="Vistas del mercado en celular">
   <button id="mobile-catalog" type="button" aria-controls="catalog" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Catálogo</button>
+  <button id="mobile-add" type="button" aria-label="Añadir producto"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
   <button id="mobile-list" type="button" aria-controls="shopping-list" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Mi lista<span class="count" id="mobile-count">0</span></button>
 </nav>
 <div class="catalog-toast" id="catalog-toast" hidden>
