@@ -1,10 +1,10 @@
 # Camilo y Mariana · sitio web
 
-Fuente del sitio **https://camiloymariana.co** dentro de `web/` en el mismo repositorio privado que la app SwiftUI de iPhone. El proyecto iOS permanece en la raíz; consulta el [README principal](../README.md). Las rutas de este documento son relativas a `web/`. La copia inicial procede del repositorio gestionado de Sites, commit `4b56d55e9af7fe31067f7871dd8cbb6c19899c87`, asociado a la versión publicada 7. `SOURCE_SITE.json` conserva la procedencia.
+Fuente del sitio **https://camiloymariana.co** dentro de `web/` en el mismo repositorio público que la app SwiftUI de iPhone. El proyecto iOS permanece en la raíz; consulta el [README principal](../README.md). Las rutas de este documento son relativas a `web/`. La copia inicial procede del repositorio gestionado de Sites, commit `4b56d55e9af7fe31067f7871dd8cbb6c19899c87`, asociado a la versión publicada 7. `SOURCE_SITE.json` conserva la procedencia.
 
 ## Archivos
 
-- `dist/index.html`, `styles.css`, `mercado-edicion.js` y `en-vivo.js` forman la interfaz web actual.
+- `dist/index.html`, `styles.css`, `mercado-edicion.js`, `compras.js` y `en-vivo.js` forman la interfaz web actual.
 - `dist/productos.js`: catálogo base incluido en la fuente. No es una exportación del estado actual de la base pública.
 - `dist/identidad/` e `IDENTIDAD.md`: monograma y diseño aprobado.
 - `dist/identidad/mercado.webp` y `categorias.webp` contienen las ilustraciones de la cabecera y del catálogo. La cuadrícula de 4 × 4 sigue el orden de las claves 0:0 a 0:7 y 1:0 a 1:5. Las últimas dos posiciones son la canasta y la lista. El Worker las entrega desde el propio dominio.
@@ -45,6 +45,15 @@ Cualquier visitante puede usar el catálogo y la lista de la casa desde la web o
 - `PATCH /api/list` recibe `{before,after}` con el producto antes y después de la edición. Para seleccionar se omite `before` y para retirar se omite `after`. El Worker combina cambios en distintos productos o campos. Si alguien ya modificó el mismo campo o intentas retirar un producto que cambió, responde HTTP 409 y el cliente vuelve a leer la lista.
 - `PUT /api/list` recibe la revisión leída y la lista editada. Devuelve la revisión guardada. Si otro cliente ya cambió la lista, responde HTTP 409. El cliente vuelve a leer y muestra el cambio antes de permitir otro intento.
 - Cada dispositivo ofrece incorporar sus selecciones anteriores a la lista pública. El usuario elige cuándo hacerlo. Los productos que ya están en la lista compartida conservan su estado y cantidad.
+
+## Compras públicas
+
+Desde **Compras** se elige tienda y una parte o la totalidad de «Mi lista». Al finalizar se guardan solo las líneas marcadas, la tienda, el instante de compra y el recibo opcional en COP o USD. La lista se conserva. Cualquier visitante puede editar el carrito, descartar la compra en curso y consultar el historial, incluidas las notas, marcas y referencias. Evita introducir datos personales. Los registros locales de una versión anterior del iPhone solo se incorporan con una confirmación explícita.
+
+- `GET /api/purchases` entrega `{revision, ledger:{draft,history,references}}`. Las fechas son segundos Unix y las cantidades son enteros de 1 a 99.
+- `PUT /api/purchases` recibe `{revision,delta:{draft,history,references}}`. El borrador ausente o nulo indica que no queda un carrito activo. El historial de la petición contiene únicamente recibos nuevos. No se borran ni sustituyen recibos anteriores.
+- La migración [0002_purchases.sql](drizzle/0002_purchases.sql) añade un carrito y un historial independientes de la lista y el catálogo. Se aplica de forma idempotente en la primera consulta. D1 guarda los nuevos recibos y modifica el carrito en una misma transacción. La revisión y los UUID evitan sobrescrituras y finales duplicados.
+- El canal en vivo avisa con `{"type":"purchases"}`. El cliente vuelve a leer el estado confirmado. Si dos personas editan la misma línea, se muestra el estado actual antes de volver a intentarlo. Una respuesta perdida se comprueba por lectura.
 
 ## Actualizaciones en vivo
 

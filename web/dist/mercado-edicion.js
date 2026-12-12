@@ -1,5 +1,6 @@
 import { aisles as baseAisles } from './productos.js';
-import { connectMarket } from './en-vivo.js';
+import { connectMarket } from './en-vivo.js?v=11';
+import { setupPurchases } from './compras.js?v=11';
 
 const storageKey = 'mercado-de-la-casa:lista:v1';
 const pending = 'pending';
@@ -910,6 +911,10 @@ document.addEventListener('keydown', event => {
   }
 });
 
+const purchases = setupPurchases({
+  list: () => listAvailable && !savingList ? [...selections.values()] : null,
+  browse: () => switchView(catalog),
+});
 refresh();
 connectMarket({
   status(state) {
@@ -929,7 +934,9 @@ connectMarket({
     refresh();
   },
   updateCatalog() { syncPublicCatalog(null, true); },
+  updatePurchases: purchases.refresh,
   refresh(subscribed) {
+    purchases.refresh();
     syncList(subscribed);
     if (!editing) syncPublicCatalog(null, subscribed);
   },

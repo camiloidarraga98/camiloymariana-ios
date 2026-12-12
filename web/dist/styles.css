@@ -340,3 +340,65 @@ dialog input,dialog select{padding:10px 13px;min-height:48px;border:1px solid #c
   .product-control{gap:7px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Compras, con el mismo contraste de acción que los botones de iPhone. */
+.primary-button:disabled{color:var(--navy);background:var(--line);opacity:1}
+body:has(#compras[open]){overflow:hidden}
+#compras{width:min(94%,630px);max-height:90dvh;padding:0;overscroll-behavior:contain;overflow:auto}
+.purchase-header{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:24px 26px;background:var(--navy);color:var(--paper)}
+.purchase-header h2{color:inherit;font-size:2rem}
+.purchase-header em{color:#eed7a9}
+.purchase-header p{color:var(--paper);font-size:.86rem;margin:6px 0 0}
+#purchase-close{width:44px;flex:none;font-size:1.6rem;font-weight:400;border:1px solid #ffffff57;border-radius:50%;color:var(--paper)}
+#purchase-message{padding:10px 24px;font-size:.93rem;background:var(--cm-olive-paper);color:var(--cm-olive-ink);line-height:1.5}
+#purchase-content{padding:26px}
+#purchase-content h3{font-size:1.58rem;overflow-wrap:anywhere}
+.purchase-kicker{display:block;color:var(--cm-olive-ink);font-weight:700;font-size:.78rem;margin-bottom:5px}
+.purchase-actions,.purchase-fields{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}
+.purchase-actions button{flex:1 1 auto}
+.purchase-fields label{flex:1;min-width:0;margin:0}
+.purchase-fields label:first-child{flex:2}
+.purchase-form input,.purchase-form select{display:block;margin-top:7px;font-size:1rem;font-weight:450;min-width:0;max-width:100%;color:var(--navy)}
+.purchase-filters{display:flex;flex-wrap:wrap;gap:4px;margin-top:18px}
+.purchase-filters button{font-size:.87rem;min-height:42px;padding:0 12px;background:var(--cm-tint);border-radius:9px}
+.purchase-filters button:hover{background:var(--line)}
+.purchase-rows{margin:12px 0}
+.purchase-rows li,.receipts li,.receipts summary{display:flex;gap:10px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:9px 0}
+#compras .purchase-choice{display:flex;flex:1;align-items:center;gap:12px;min-height:44px;cursor:pointer;font-size:1rem;font-weight:550;margin:0}
+#compras input[type=checkbox]{min-height:0;margin:0;min-width:22px;width:22px;height:22px;accent-color:var(--cm-olive-ink);cursor:pointer}
+.purchase-quantity{display:flex;align-items:center;text-align:center;gap:4px;background:var(--cm-ice);border-radius:10px;font-variant-numeric:tabular-nums}
+.purchase-quantity button,.purchase-remove{width:40px;font-size:1.15rem}
+.purchase-remove{color:var(--cm-terra-ink)}
+.purchase-name,.receipts strong{min-width:0;overflow-wrap:anywhere}
+#compras small{display:block;font-size:.83rem;font-weight:400;color:var(--muted);margin-top:5px;line-height:1.4}
+.receipts{border-top:1px solid var(--line);padding-top:20px;margin-top:20px}
+.receipts h3{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+.receipts summary{padding:16px 0}
+.receipts summary strong{flex:1}
+.receipts summary span{color:var(--cm-olive-ink);font-size:.92rem;font-weight:650;overflow-wrap:anywhere;max-width:50%}
+.receipts summary:after{content:"";width:8px;height:8px;flex:none;border-right:2px solid var(--cm-metal-dark);border-bottom:2px solid var(--cm-metal-dark);transform:rotate(45deg);margin:0 4px 4px}
+.receipts details[open] summary:after{transform:rotate(225deg);margin-bottom:-4px}
+.receipts ul{background:var(--cm-ice);padding:4px 16px;border-radius:0 0 12px 12px}
+.receipts li:last-child{border:0}
+.receipts li span:last-child{white-space:nowrap}
+@media(min-width:761px) and (max-width:1060px){
+  .mast-inner{grid-template-columns:auto 1fr auto}
+  .view-switch{justify-content:center;gap:10px}
+  .view-switch button{gap:6px;padding:0 2px;font-size:.9rem}
+  .view-switch .icon{display:none}
+  .wordmark{font-size:1.16rem}
+}
+@media(max-width:760px){
+  .dock{grid-template-columns:1fr 64px 1fr 1fr;padding-inline:3%}
+  #compras{max-height:94dvh;margin:auto;border-radius:16px}
+  #purchase-content,.purchase-header{padding:18px}
+  .purchase-header h2{font-size:1.75rem}
+  .purchase-header p{font-size:.8rem}
+  .purchase-rows li{gap:5px;flex-wrap:wrap}
+  .purchase-quantity button,.purchase-remove{width:36px}
+  .purchase-quantity{gap:1px}
+  #compras .purchase-choice{min-width:104px;gap:8px}
+  .purchase-actions{flex-direction:column-reverse;align-items:stretch}
+  .purchase-cart:not(:has(ul)) .purchase-actions{flex-direction:column}
+  .purchase-filters button{font-size:.8rem;padding:0 8px}
+}

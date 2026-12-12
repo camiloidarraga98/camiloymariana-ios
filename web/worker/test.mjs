@@ -193,3 +193,69 @@ test('the shared room only receives confirmed changes and rejects public publish
     {type: 'catalog'}, {type: 'catalog'},
   ]);
 });
+
+const purchaseURL = '/api/purchases';
+const purchaseID = '4C846295-3A8A-4EBD-8384-788BC3D6C8D5';
+const barcode = {barcode:'4006381333931',productID:'leche',productName:'Leche',brand:'Marca A',presentation:'1 L'};
+const line = {id:'leche',name:'Leche',category:'Lácteos',quantity:2,checked:true,scanned:[barcode]};
+const draft = {id:purchaseID,store:'Tienda local',startedAt:1700000000,lines:[line]};
+const purchase = {id:purchaseID,store:draft.store,finishedAt:1700000060,lines:[line],receipt:{amount:1234.56,currency:'COP'}};
+function putCart(env,revision,cart,history=[],references=[barcode]){
+ return request(env,purchaseURL,'PUT',{revision,delta:{draft:cart,references,history}});
+}
+
+test('dos clientes comparten el carrito y el historial sin cambiar Mi lista ni duplicar la compra',async()=>{
+ const env=localEnv({catalogOnly:true});
+ const messages=[];
+ env.LIVE={getByName:()=>({fetch:async(_,options)=>{messages.push(JSON.parse(options.body));return new Response(null,{status:204});}})};
+ const before=await (await request(env,'/api/list')).json();
+ const initial=await (await request(env,purchaseURL)).json();
+ assert.deepEqual(initial,{revision:0,ledger:{draft:null,history:[],references:[]}});
+ assert.equal((await putCart(env,0,draft)).status,200);
+ const other=await (await request(env,purchaseURL)).json();
+ assert.deepEqual(other.ledger.draft,draft);
+ assert.deepEqual(other.ledger.references,[barcode]);
+ const results=await Promise.all([putCart(env,1,null,[purchase]),putCart(env,1,null,[purchase])]);
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+ const completed=await (await request(env,purchaseURL)).json();
+ assert.deepEqual(completed,{revision:2,ledger:{draft:null,history:[purchase],references:[barcode]}});
+ assert.equal((await putCart(env,2,null,[purchase])).status,409);
+ assert.equal((await putCart(env,2,draft)).status,409);
+ assert.deepEqual(await (await request(env,purchaseURL)).json(),completed);
+ assert.deepEqual(messages,[{type:'purchases'},{type:'purchases'}]);
+ assert.deepEqual(await (await request(env,'/api/list')).json(),before);
+});
+
+test('la importación agrega recibos por fecha sin sustituir el historial y el lote es atómico',async()=>{
+ const env=localEnv();
+ const older={...purchase,id:crypto.randomUUID(),finishedAt:1640000000};
+ const newer={...purchase,id:crypto.randomUUID(),finishedAt:1750000000};
+ assert.equal((await putCart(env,0,null,[purchase])).status,200);
+ const duplicate=await putCart(env,1,null,[older,purchase]);
+ assert.equal(duplicate.status,409);
+ assert.deepEqual((await (await request(env,purchaseURL)).json()).ledger.history,[purchase]);
+ const saved=await (await putCart(env,1,null,[older,newer])).json();
+ assert.deepEqual(saved.ledger.history,[newer,purchase,older]);
+ assert.equal((await putCart(env,1,null)).status,409);
+ const next=await (await putCart(env,2,null,[],[])).json();
+ assert.deepEqual(next.ledger.history,saved.ledger.history);
+});
+
+test('las compras rechazan líneas, fechas, recibos y códigos inválidos y respetan la pausa',async()=>{
+ const env=localEnv();
+ for(const invalid of [{...line,checked:0},{...line,quantity:0},{...line,scanned:[{...barcode,barcode:"4006381333932"}]},
+                         {...line,scanned:[{...barcode,productID:'otro'}]},{...line,scanned:[barcode,barcode]}]){
+  assert.equal((await putCart(env,0,{...draft,lines:[invalid]})).status,400);
+ }
+ for(const bad of [{...purchase,finishedAt:'ayer'},{...purchase,receipt:{currency:'COP',amount:-1}},
+                   {...purchase,receipt:{currency:'EUR',amount:10}},{...purchase,lines:[{...line,checked:false}]}]){
+  assert.equal((await putCart(env,0,null,[bad])).status,400);
+ }
+ assert.equal((await putCart(env,0,{...draft,lines:[line,line]})).status,400);
+ assert.equal((await putCart(env,0,draft,[],[barcode,barcode])).status,400);
+ assert.equal((await request(env,purchaseURL,'PUT',{}, {Origin:'https://external.invalid'})).status,403);
+ assert.equal((await request(env,purchaseURL,'DELETE')).status,405);
+ env.CATALOG_WRITES_PAUSED='1';
+ assert.equal((await putCart(env,0,draft)).status,503);
+ assert.equal((await (await request(env,purchaseURL)).json()).revision,0);
+});

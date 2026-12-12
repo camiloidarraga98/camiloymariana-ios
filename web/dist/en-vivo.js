@@ -1,6 +1,6 @@
 // The socket carries only committed changes. Re-read after subscribing to cover
 // the gap between the last HTTP read and opening (or resuming) the connection.
-export function connectMarket({updateList, updateCatalog, refresh, status}) {
+export function connectMarket({updateList, updateCatalog, updatePurchases, refresh, status}) {
   const url = new URL('/api/live', window.location.href);
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   let socket;
@@ -70,6 +70,8 @@ export function connectMarket({updateList, updateCatalog, refresh, status}) {
         updateList(message.list);
       } else if (message.type === 'catalog') {
         updateCatalog();
+      } else if (message.type === 'purchases') {
+        updatePurchases?.();
       }
     };
   }

@@ -8,8 +8,8 @@
 <title>Mercado · Camilo y Mariana</title>
 <link rel="icon" href="identidad/marca.svg?v=7" type="image/svg+xml">
 <link rel="stylesheet" href="identidad/identidad.css?v=7">
-<link rel="stylesheet" href="styles.css?v=10">
-<script type="module" src="mercado-edicion.js?v=10"></script>
+<link rel="stylesheet" href="styles.css?v=11">
+<script type="module" src="mercado-edicion.js?v=11"></script>
 </head>
 <body>
 <svg class="sr-only" aria-hidden="true" style="position:absolute">
@@ -30,6 +30,7 @@
     <nav class="view-switch" aria-label="Vistas del mercado">
       <button type="button" id="catalog-button" aria-controls="catalog" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Catálogo<span class="count" id="catalog-total"></span></button>
       <button type="button" id="list-button" aria-controls="shopping-list" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Mi lista<span class="count" id="list-total">0</span></button>
+      <button type="button" id="purchases-button" aria-haspopup="dialog" aria-controls="compras"><svg class="icon" aria-hidden="true"><use href="#i-basket"/></svg>Compras</button>
     </nav>
     <div class="live-status" id="live-status" role="status">
       <span>Lista pública</span><span id="connection">Conectando…</span>
@@ -113,7 +114,18 @@
   <button id="mobile-catalog" type="button" aria-controls="catalog" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-grid"/></svg>Catálogo</button>
   <button id="mobile-add" type="button" aria-label="Añadir producto"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
   <button id="mobile-list" type="button" aria-controls="shopping-list" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Mi lista<span class="count" id="mobile-count">0</span></button>
+  <button id="mobile-purchases" type="button" aria-haspopup="dialog" aria-controls="compras"><svg class="icon" aria-hidden="true"><use href="#i-basket"/></svg>Compras</button>
 </nav>
+<dialog id="compras" aria-labelledby="purchase-title">
+  <header class="purchase-header">
+    <div><h2 id="purchase-title">Mis <em>compras</em></h2>
+      <p>Carrito e historial públicos</p>
+    </div>
+    <button type="button" id="purchase-close" aria-label="Cerrar compras" autofocus>×</button>
+  </header>
+  <div id="purchase-message" role="status" hidden></div>
+  <div id="purchase-content"></div>
+</dialog>
 <div class="catalog-toast" id="catalog-toast" hidden>
   <span id="catalog-feedback" role="status"></span>
   <button type="button" id="undo-product">Deshacer</button>

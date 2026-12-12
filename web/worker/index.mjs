@@ -1,4 +1,4 @@
-import { staticFiles, baseAisles, listMigration } from './compiled.mjs';
+import { staticFiles, baseAisles, listMigration, purchaseMigration } from './compiled.mjs';
 
 const categoryKeys = new Set();
 const baseEntries = new Map();
@@ -170,6 +170,114 @@ async function shoppingList(request, env) {
   });
 }
 
+const uuid = value => typeof value === 'string' &&
+  /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
+const safeID = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id);
+const validTime = n => Number.isFinite(n) && n >= -62135596800 && n <= Date.now()/1000 + 300;
+const uniqueBy = (rows, key) => new Set(rows.map(key)).size === rows.length;
+const shortText = (s, n) => typeof s === 'string' && [...s].length <= n;
+const only = (obj, keys) => Object.keys(obj).every(k => keys.includes(k));
+
+function validReference(r) {
+  if (typeof r?.barcode !== 'string' || !/^(?:\d{8}|\d{13}|[1-9]\d{13})$/.test(r.barcode)
+      || /^0+$/.test(r.barcode) || !safeID(r.productID) || !listLabel(r.productName,128)
+      || !shortText(r.brand,60) || !shortText(r.presentation,80)
+      || !only(r,['barcode','productID','productName','brand','presentation'])) return false;
+  return [...r.barcode].reverse().reduce((sum,d,i)=>sum+Number(d)*(i%2?3:1),0)%10 === 0;
+}
+function validLine(line) {
+  return safeID(line?.id) && listLabel(line.name,128) && listLabel(line.category,128)
+    && (line.note == null || shortText(line.note,512))
+    && Number.isInteger(line.quantity) && line.quantity >= 1 && line.quantity <= 99
+    && typeof line.checked === 'boolean'
+    && (line.scanned == null || (Array.isArray(line.scanned) && line.scanned.length <= line.quantity
+        && line.scanned.every(r => validReference(r) && r.productID === line.id)
+        && uniqueBy(line.scanned,r => r.barcode)))
+    && only(line,['id','name','category','quantity','note','checked','scanned']);
+}
+function validPurchase(purchase, finished) {
+  if (!uuid(purchase?.id) || !shortText(purchase.store,60) || !purchase.store.trim()
+      || !Array.isArray(purchase.lines) || purchase.lines.length > 1000
+      || !purchase.lines.every(validLine) || !uniqueBy(purchase.lines,line => line.id)) return false;
+  if (!finished) return validTime(purchase.startedAt) && only(purchase,['id','store','startedAt','lines']);
+  const r = purchase.receipt;
+  return validTime(purchase.finishedAt) && purchase.lines.length > 0 && purchase.lines.every(line => line.checked)
+    && only(purchase,['id','store','finishedAt','receipt','lines'])
+    && (r == null || (['COP','USD'].includes(r.currency) && Number.isFinite(r.amount)
+       && r.amount >= 0 && r.amount < 1e12 && Number(r.amount.toFixed(2)) === r.amount
+       && only(r,['amount','currency'])));
+}
+function validDelta(delta) {
+  return Array.isArray(delta?.history) && delta.history.every(p => validPurchase(p,true))
+    && uniqueBy(delta.history,p => p.id.toLowerCase())
+    && Array.isArray(delta.references) && delta.references.length <= 5000
+    && delta.references.every(validReference) && uniqueBy(delta.references,r=>r.barcode)
+    && (delta.draft == null || (validPurchase(delta.draft,false)
+      && !delta.history.some(p => p.id.toLowerCase() === delta.draft.id.toLowerCase())))
+    && only(delta,['draft','history','references']);
+}
+
+async function readCart(db) {
+  const query = () => db.prepare('SELECT revision, draft_json, references_json FROM purchase_cart WHERE id = 1').first();
+  try {
+    const cart = await query();
+    if (cart) return cart;
+  } catch (e) {
+    if (!/no such table:\s*(?:main\.)?purchase_cart\b/i.test(String(e?.message)+' '+String(e?.cause?.message))) throw e;
+  }
+  await db.batch(purchaseMigration.map(sql=>db.prepare(sql)));
+  return query();
+}
+
+async function purchaseSnapshot(db, cart) {
+  // Only include immutable receipts visible at the revision of the cart we read.
+  const history = await db.prepare('SELECT receipt_json FROM purchase_history WHERE revision <= ? ORDER BY finished_at DESC, id')
+    .bind(cart.revision).all();
+  return reply({revision:cart.revision, ledger:{draft:JSON.parse(cart.draft_json),
+    references:JSON.parse(cart.references_json),history:history.results.map(p=>JSON.parse(p.receipt_json))}});
+}
+
+async function purchases(request, env) {
+  const db = env.DB;
+  if (request.method === 'GET') return purchaseSnapshot(db, await readCart(db));
+  if (request.method !== 'PUT') return problem('Método no admitido.',405);
+  if (env.CATALOG_WRITES_PAUSED === '1') return problem('Compras en modo de solo lectura.',503);
+  const input = await readJSON(request,1024*1024);
+  if (input instanceof Response) return input;
+  if (!Number.isSafeInteger(input?.revision) || input.revision < 0 || input.revision >= Number.MAX_SAFE_INTEGER
+      || !validDelta(input.delta)) return problem('Revisa los productos, la tienda, la fecha y el importe.',400);
+  const {revision,delta} = input;
+  const cart = await readCart(db);
+  const changed = () => problem('La compra cambió en otro dispositivo. Revísala antes de continuar.',409);
+  if (cart.revision !== revision) return changed();
+  const current = JSON.parse(cart.draft_json);
+  if (current && delta.draft && current.id.toLowerCase() !== delta.draft.id.toLowerCase()) return changed();
+  if (delta.draft && await db.prepare('SELECT id FROM purchase_history WHERE id = ?').bind(delta.draft.id).first()) return changed();
+
+  // D1 executes the batch atomically. A stale writer can neither append receipts
+  // nor modify the cart. The primary key also rejects repeated checkouts.
+  const statements = [];
+  if (delta.history.length) {
+    statements.push(db.prepare(
+      "INSERT INTO purchase_history(id, finished_at, revision, receipt_json) " +
+      "SELECT json_extract(value,'$.id'), json_extract(value,'$.finishedAt'), ?, value FROM json_each(?) " +
+      "WHERE (SELECT revision FROM purchase_cart WHERE id = 1) = ?"
+    ).bind(revision+1, JSON.stringify(delta.history), revision));
+  }
+  const next = {revision:revision+1,draft_json:JSON.stringify(delta.draft ?? null),references_json:JSON.stringify(delta.references)};
+  statements.push(db.prepare(
+    'UPDATE purchase_cart SET revision = revision + 1, draft_json = ?, references_json = ? WHERE id = 1 AND revision = ?'
+  ).bind(next.draft_json,next.references_json,revision));
+  try {
+    const results = await db.batch(statements);
+    if (!results.at(-1).meta.changes) return changed();
+  } catch (e) {
+    if (/UNIQUE constraint failed: purchase_history\.id/i.test(String(e?.message)+' '+String(e?.cause?.message))) return changed();
+    throw e;
+  }
+  return purchaseSnapshot(db,next);
+}
+
 function decodeImage(base64) {
   if (Uint8Array.fromBase64) return Uint8Array.fromBase64(base64);
   const binary = atob(base64);
@@ -202,6 +310,7 @@ const market = {
     if (method !== 'GET' && source && source !== origin) return problem('Origen no admitido.',403);
     const route = pathname.match(/^\/api\/catalog\/products\/([a-zA-Z0-9_-]{1,80})(\/restore)?$/);
     try {
+      if (pathname === '/api/purchases') return await purchases(request, env);
       if (pathname === '/api/list') return await shoppingList(request, env);
       if (pathname === '/api/catalog' && method === 'GET') {
         const rows = (await env.DB.prepare('SELECT id, category, name, hidden FROM catalog_changes ORDER BY rowid').all()).results ?? [];
@@ -254,6 +363,10 @@ const market = {
       }
       return problem('Ruta no encontrada.',404);
     } catch (error) {
+      if (pathname === '/api/purchases') {
+        console.error('Operación de compras fallida', error?.name);
+        return problem('No se pudieron guardar o cargar las compras.',503);
+      }
       if (pathname === '/api/list') {
         console.error('Operación de la lista fallida', error?.name);
         return problem('No se pudo guardar o cargar la lista. Intenta de nuevo.', 503);
@@ -290,6 +403,10 @@ export class MercadoLive {
     return new Response(null, {status: 101, webSocket: client});
   }
 
+  webSocketClose(socket, code) {
+    if (socket.readyState !== WebSocket.CLOSED) socket.close(code === 1000 ? 1000 : 1001);
+  }
+
   webSocketMessage(socket) {
     socket.close(1008, 'Usa la API para editar');
   }
@@ -298,7 +415,7 @@ export class MercadoLive {
 async function publish(env, path, response) {
   const message = path === '/api/list'
     ? {type: 'list', list: await response.json()}
-    : {type: 'catalog'};
+    : path === '/api/purchases' ? {type: 'purchases'} : {type: 'catalog'};
   const result = await env.LIVE.getByName('mercado').fetch('https://live.internal/notify', {
     method: 'POST', body: JSON.stringify(message),
   });
@@ -317,7 +434,7 @@ export default {
     }
     const response = await market.fetch(request, env);
     if (env.LIVE && response.ok && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
-      const delivery = publish(env, pathname, response.clone()).catch(() => {
+      const delivery = publish(env, pathname, pathname === '/api/list' ? response.clone() : null).catch(() => {
         console.error('Falló el aviso de mercado en vivo.');
       });
       if (context) context.waitUntil(delivery);
