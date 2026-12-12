@@ -116,6 +116,24 @@ import XCTest
         app.buttons["undo"].tap()
         XCTAssertTrue(app.buttons["product-arandanos"].waitForExistence(timeout: 10))
     }
+    private func savePurchase(in app: XCUIApplication, store: String,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        let save = app.buttons["purchase-save"]
+        save.tap()
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: save)
+        guard XCTWaiter.wait(for: [closed], timeout: 10) == .completed else {
+            return XCTFail("La compra no se guardó. \(app.debugDescription)", file: file, line: line)
+        }
+        // SwiftUI loads history rows lazily on compact displays.
+        let record = app.descendants(matching: .any).matching(identifier: "purchase-history-row").firstMatch
+        if !record.waitForExistence(timeout: 2) || !record.isHittable { app.swipeUp() }
+        guard record.waitForExistence(timeout: 8) else {
+            return XCTFail("No apareció el historial. \(app.debugDescription)", file: file, line: line)
+        }
+        XCTAssertTrue(record.label.contains(store) || record.staticTexts[store].exists,
+                      "La compra guardada no muestra \(store). \(record.debugDescription)", file: file, line: line)
+    }
+
     func testImportOnlyBoughtItemsAndChoosePurchaseTime() {
         let app = launch()
         openCategory("0:0", in: app)
@@ -135,10 +153,12 @@ import XCTest
         XCTAssertEqual(app.buttons["purchase-check-arandanos"].value as? String, "Marcado")
         XCTAssertFalse(app.buttons["purchase-check-manzanas"].exists)
         app.buttons["purchase-finish"].tap()
-        app.switches["purchase-custom-date"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["purchase-date"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["purchase-save"].tap()
-        XCTAssertTrue(app.buttons["purchase-history-row"].waitForExistence(timeout: 5))
+        app.buttons["purchase-custom-date"].tap()
+        XCTAssertTrue(app.staticTexts["purchase-date-summary"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.datePickers.firstMatch.exists ||
+                      app.descendants(matching: .any).matching(identifier: "purchase-date").firstMatch.exists,
+                      "No se mostró el selector de fecha. \(app.debugDescription)")
+        savePurchase(in: app, store: "Carulla")
         tapTab("Mi lista", in: app)
         XCTAssertTrue(app.staticTexts["1 comprado"].exists)
         XCTAssertTrue(app.staticTexts["1 pendiente"].exists)
@@ -186,18 +206,23 @@ import XCTest
         app.buttons["purchase-start"].tap()
         XCTAssertTrue(app.staticTexts["Costco"].waitForExistence(timeout: 10))
         let row = app.buttons["purchase-check-arandanos"]
-        XCTAssertTrue(row.exists)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        if !row.isHittable || row.frame.maxY > app.buttons["purchase-finish"].frame.minY { app.swipeUp() }
         row.tap()
+        let marked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Marcado"), object: row)
+        guard XCTWaiter.wait(for: [marked], timeout: 8) == .completed else {
+            return XCTFail("No se marcó el producto antes de cerrar. \(app.debugDescription)")
+        }
         app.terminate()
         // Resume the same demo files without the fresh-test reset flag.
         app.launchArguments = ["--demo"]
         app.launch()
         tapTab("Compras", in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertEqual(row.value as? String, "Marcado")
         XCTAssertTrue(app.buttons["purchase-finish"].isEnabled)
         app.buttons["purchase-finish"].tap()
-        app.buttons["purchase-save"].tap()
-        XCTAssertTrue(app.buttons["purchase-history-row"].waitForExistence(timeout: 10))
+        savePurchase(in: app, store: "Costco")
         app.buttons["purchase-stats"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["purchase-frequency-arandanos"].firstMatch.waitForExistence(timeout: 10))
         tapTab("Mi lista", in: app)

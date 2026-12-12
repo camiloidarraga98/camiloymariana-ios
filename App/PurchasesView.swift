@@ -56,19 +56,18 @@ import MercadoCore
                             Text("\(purchases.ledger.references.count)").foregroundStyle(Palette.muted)
                         }
                     }.accessibilityIdentifier("purchase-references")
+                    if !purchases.ledger.history.isEmpty {
+                        NavigationLink {
+                            PurchaseStatisticsView(history: purchases.ledger.history)
+                        } label: {
+                            Label("Estadísticas de compras", systemImage: "chart.bar")
+                        }
+                        .accessibilityIdentifier("purchase-stats")
+                    }
                 }.listRowBackground(Palette.porcelain)
             }
 
             if purchases.storageAvailable && !purchases.ledger.history.isEmpty {
-                Section("Resumen") {
-                    NavigationLink {
-                        PurchaseStatisticsView(history: purchases.ledger.history)
-                    } label: {
-                        Label("Estadísticas de compras", systemImage: "chart.bar")
-                    }
-                    .accessibilityIdentifier("purchase-stats")
-                }.listRowBackground(Color.white.opacity(0.75))
-
                 Section("Historial") {
                     ForEach(purchases.ledger.history) { purchase in
                         NavigationLink { PurchaseDetail(purchase: purchase) } label: {
@@ -197,6 +196,7 @@ import MercadoCore
                             Label(line.name, systemImage: line.checked ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(line.checked ? Palette.olive : Palette.night)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("purchase-check-\(line.id)")
@@ -485,15 +485,33 @@ private struct ImportRows: View {
                     }
                 }
                 Section {
-                    Toggle("Elegir fecha y hora", isOn: $chooseDate).tint(Palette.olive)
-                        .accessibilityIdentifier("purchase-custom-date")
+                    Button { chooseDate.toggle() } label: {
+                        HStack {
+                            Label("Elegir fecha y hora", systemImage: "calendar")
+                            Spacer()
+                            Image(systemName: chooseDate ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(chooseDate ? Palette.olive : Palette.muted)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(chooseDate ? "Activado" : "Desactivado")
+                    .accessibilityIdentifier("purchase-custom-date")
                     if chooseDate {
                         DatePicker("Compra", selection: $purchaseDate, in: ...Date.now,
                                    displayedComponents: [.date, .hourAndMinute])
-                        .accessibilityIdentifier("purchase-date")
+                            .datePickerStyle(.compact)
+                            .accessibilityIdentifier("purchase-date")
                     }
                 } footer: {
-                    Text(chooseDate ? "Se guardará la fecha y hora elegidas." : "Se registrará la fecha y hora al pulsar Guardar.")
+                    if chooseDate {
+                        Text("Se guardará el \(purchaseDate.formatted(date: .abbreviated, time: .shortened)).")
+                            .accessibilityIdentifier("purchase-date-summary")
+                    } else {
+                        Text("Se registrará la fecha y hora al pulsar Guardar.")
+                    }
                 }
                 Section {
                     TextField("Total", text: $amount).keyboardType(.decimalPad)
