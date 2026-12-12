@@ -10,10 +10,14 @@
     { "binding": "MERCADO", "service": "camiloymariana-hogar" }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "LIVE", "class_name": "MercadoLive" }]
+    "bindings": [
+      { "name": "LIVE", "class_name": "MercadoLive" },
+      { "name": "PUSH", "class_name": "PushHub" }
+    ]
   },
   "migrations": [
-    { "tag": "mercado-live-v1", "new_sqlite_classes": ["MercadoLive"] }
+    { "tag": "mercado-live-v1", "new_sqlite_classes": ["MercadoLive"] },
+    { "tag": "avisos-ios-v1", "new_sqlite_classes": ["PushHub"] }
   ],
   "d1_databases": [
     {

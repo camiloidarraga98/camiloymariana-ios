@@ -299,7 +299,7 @@ const market = {
       return new Response(body, {headers:{
         'Content-Type': asset[0], 'Cache-Control': image ? 'public, max-age=86400' : 'no-cache', 'X-Mercado-Hosting':'cloudflare-worker',
         'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
-        'Content-Security-Policy':`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' ${origin.replace(/^http/, 'ws')}; object-src 'none'; base-uri 'none'; form-action 'self'`,
+        'Content-Security-Policy':`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' ${origin.replace(/^http/, 'ws')}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
       }});
     }
     if (!env?.DB) return problem('El catálogo compartido no está disponible.',503);
@@ -386,6 +386,10 @@ export class MercadoLive {
   }
 
   async fetch(request) {
+    if (new URL(request.url).pathname==='/settings') {
+      this.settings ??= settingsStorage(this.state.storage);
+      return this.settings(request.method==='POST' ? await request.json() : null);
+    }
     if (request.method === 'POST') {
       const message = await request.text();
       for (const socket of this.state.getWebSockets()) {
@@ -462,6 +466,7 @@ async function sharedMarket(request, env) {
 export default {
   async fetch(request, env, context) {
     const {pathname, origin} = new URL(request.url);
+    if (pathname === '/api/avisos' || pathname.startsWith('/api/avisos/')) return notifications(request,env);
     if (pathname === '/v1/household') return sharedMarket(request, env);
     if (pathname === '/api/live') {
       if (request.method !== 'GET') return problem('Método no admitido.', 405);
@@ -470,7 +475,7 @@ export default {
       if (!env.LIVE) return problem('Canal en vivo no disponible.', 503);
       return env.LIVE.getByName('mercado').fetch(request);
     }
-    const response = await market.fetch(request, env);
+    const response = pathname===settingsPath ? await marketSettings(request,env) : await market.fetch(request, env);
     if (env.LIVE && response.ok && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
       const delivery = publish(env, pathname, pathname === '/api/list' ? response.clone() : null).catch(() => {
         console.error('Falló el aviso de mercado en vivo.');

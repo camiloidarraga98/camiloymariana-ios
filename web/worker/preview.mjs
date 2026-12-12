@@ -1,18 +1,20 @@
 import {createServer} from 'node:http';
 import {Readable} from 'node:stream';
 import {WebSocketServer, WebSocket} from 'ws';
-import worker from '../dist/server/index.js';
-import {localEnv} from './local-db.mjs';
+import worker, {settingsStorage} from '../dist/server/index.js';
+import {localEnv,localStorageSQL} from './local-db.mjs';
 import {localMarket} from './local-market.mjs';
 const env=localEnv();
 env.MERCADO=localMarket();
 const arg=(name)=>{const i=process.argv.indexOf(name);return i<0?null:process.argv[i+1]};
 const room = new WebSocketServer({noServer: true, maxPayload: 128});
 // Same worker, with an in-process room and SQLite in memory for local clients.
+const settings=settingsStorage(localStorageSQL());
 env.LIVE = {
   getByName() {
     return {
       async fetch(request, options) {
+        if (request==='https://live.internal/settings') return settings(options.body && JSON.parse(options.body));
         if (options?.method !== 'POST') return Response.json({transport: 'websocket', room: 'local'});
         for (const client of room.clients) {
           if (client.readyState === WebSocket.OPEN) client.send(options.body);

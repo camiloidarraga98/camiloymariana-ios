@@ -25,3 +25,23 @@ export function localEnv({catalogOnly = false} = {}) {
     return api;
   }}};
 }
+
+// SQLite Durable Object adapter for the preview and isolated tests.
+export function localStorageSQL() {
+  const db=new DatabaseSync(':memory:');
+  let alarm;
+  return {
+    sql:{exec(sql,...values) {
+      if (sql.trim().startsWith('CREATE ')) { db.exec(sql); return; }
+      const rows=db.prepare(sql).all(...values);
+      return {toArray:()=>rows};
+    }},
+    getAlarm:async()=>alarm,
+    setAlarm:async time=>{alarm=time;},
+    transactionSync(fn) {
+      db.exec('BEGIN');
+      try { const value=fn(); db.exec('COMMIT'); return value; }
+      catch (error) { db.exec('ROLLBACK'); throw error; }
+    }
+  };
+}

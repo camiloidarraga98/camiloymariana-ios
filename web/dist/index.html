@@ -8,11 +8,14 @@
   <title>Mercado del hogar · Camilo y Mariana</title>
   <link rel="icon" href="/identidad/marca.svg">
   <link rel="stylesheet" href="/identidad/identidad.css">
-  <link rel="stylesheet" href="/styles.css?v=12">
-  <script type="module" src="/mercado-edicion.js?v=12"></script>
+  <link rel="stylesheet" href="/styles.css?v=13">
+  <script type="module" src="/mercado-edicion.js?v=13"></script>
 </head>
 <body>
 <svg class="sr-only" aria-hidden="true" width="0" height="0">
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.8 2.8 2 .9 2.6-1.1 2 3.5-2.1 2.1v3.6l2.1 2.1-2 3.5-2.6-1.1-2 .9L14 22h-4l-.8-2.8-2-.9-2.6 1.1-2-3.5 2.1-2.1v-3.6L2.6 8.1l2-3.5 2.6 1.1 2-.9Z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8m-8 11q2 2 4 0"/></symbol>
+  <symbol id="i-shop" viewBox="0 0 24 24"><path d="M4 11v10h16V11M2 9l3-6h14l3 6q-2 5-5 1-2 4-5 0-3 4-5 0-3 4-5-1Zm7 12v-6h6v6"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
   <symbol id="i-rows" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5"/></symbol>
@@ -27,7 +30,9 @@
       <button id="market-tab" aria-controls="market" aria-pressed="true"><svg aria-hidden="true"><use href="#i-grid"/></svg>Mercado</button>
       <button id="history-tab" aria-controls="history" aria-pressed="false"><svg aria-hidden="true"><use href="#i-basket"/></svg>Compras</button>
     </nav>
-    <div class="connection"><span id="status" role="status">Conectando…</span></div>
+    <div class="connection"><span id="status" role="status">Conectando…</span>
+      <button id="open-settings" aria-label="Configuración" title="Configuración" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
+    </div>
   </div>
 </header>
 <main id="main" class="wrap">
@@ -126,7 +131,7 @@
     <label for="store">Tienda</label>
     <select id="store" required>
       <option value="">Elige una tienda</option>
-      <option>PriceSmart</option><option>Carulla</option><option>Éxito</option><option>Costco</option><option>Otra tienda</option>
+      <option>Otra tienda</option>
     </select>
     <input id="custom" aria-label="Nombre de la tienda" placeholder="Nombre de la tienda" maxlength="60" hidden>
     <div class="actions"><button type="button" data-cancel>Cancelar</button><button class="primary">Iniciar compra</button></div>
@@ -151,6 +156,74 @@
     <h2 id="question"></h2><p id="explanation"></p>
     <div class="actions"><button value="cancel">Cancelar</button><button class="primary" value="yes" id="confirm-yes"></button></div>
   </form>
+</dialog>
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="settings-head">
+    <button type="button" id="settings-back" aria-label="Volver a Configuración" hidden><svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+    <h2 id="settings-title" tabindex="-1">Configuración</h2>
+    <button type="button" data-cancel aria-label="Cerrar configuración">×</button>
+  </div>
+  <div class="settings-body">
+    <div id="settings-menu">
+      <button data-page="avisos">
+        <svg aria-hidden="true"><use href="#i-bell"/></svg>
+        <span>Avisos<small>Crear una notificación para los iPhone</small></span>
+      </button>
+      <button data-page="tiendas">
+        <svg aria-hidden="true"><use href="#i-shop"/></svg>
+        <span>Tiendas<small>Editar las opciones de Nueva compra</small></span>
+      </button>
+      <button data-page="compras">
+        <svg aria-hidden="true"><use href="#i-basket"/></svg>
+        <span>Historial de compras<small>Borrar o recuperar una compra</small></span>
+      </button>
+      <p>Los cambios se comparten con todos los visitantes.</p>
+    </div>
+    <div id="settings-tiendas" hidden>
+      <p>Las compras que ya empezaste o guardaste conservan el nombre original.</p>
+      <form id="store-form">
+        <label id="shop-label" for="store-name">Nueva tienda</label>
+        <div class="inline-field">
+          <input id="store-name" maxlength="60" required placeholder="Nombre de la tienda" autocomplete="off">
+          <button class="primary" id="store-save">Añadir</button>
+        </div>
+        <button id="stop-rename" type="button" hidden>Cancelar edición</button>
+      </form>
+      <div id="stores"></div>
+    </div>
+    <div id="settings-compras" hidden>
+      <div id="history-mode" role="group" aria-label="Compras guardadas">
+        <button aria-pressed="true" id="show-active">Historial</button>
+        <button aria-pressed="false" id="show-trash">Papelera</button>
+      </div>
+      <p>Al borrar una compra sale del historial y las estadísticas de todos. Puedes recuperarla en la papelera. «En casa» y el carrito se conservan.</p>
+      <div id="saved-orders"></div>
+    </div>
+    <div id="settings-avisos" hidden>
+      <p>Cualquier visitante puede escribir a todos los iPhone suscritos. El aviso puede verse en la pantalla bloqueada. Evita datos personales.</p>
+      <form id="push-form">
+        <div id="push-fields">
+          <label for="push-title">Título</label>
+          <input required id="push-title" maxlength="60" placeholder="¿Qué necesitamos?" autocomplete="off">
+          <label for="push-message">Mensaje <small id="push-count">0 / 240</small></label>
+          <textarea required id="push-message" rows="3" maxlength="240" placeholder="Escribe un aviso breve…"></textarea>
+        </div>
+        <div class="sample">
+          <div><img alt="" src="/identidad/marca.svg" width="24" height="20">Mercado <small>Vista previa</small></div>
+          <strong id="sample-title"></strong>
+          <small>Aviso público de Mercado</small>
+          <span id="sample-body"></span>
+        </div>
+        <p id="push-state" role="status"></p>
+        <div class="actions">
+          <button type="button" id="edit-push" hidden>Editar</button>
+          <button type="button" id="refresh-push">Actualizar</button>
+          <button class="primary" id="send-push" disabled>Revisar aviso</button>
+        </div>
+      </form>
+    </div>
+    <p id="settings-info" role="status" hidden></p>
+  </div>
 </dialog>
 </body>
 </html>

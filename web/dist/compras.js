@@ -9,8 +9,9 @@ export function canUndo(snapshot, report) {
 export function nameOf(snapshot, report) {
   return snapshot.ledger.history.find(p=>p.id===report.purchaseID)?.lines.find(l=>l.id===report.productID)?.name??report.productID;
 }
-export function renderHistory(snapshot, undo) {
-  const {history,references}=snapshot.ledger;
+export function renderHistory(snapshot, undo, removed) {
+  const {references}=snapshot.ledger;
+  const history=snapshot.ledger.history.filter(p=>!removed(p));
   const {reports}=snapshot.inventory;
   const opened=new Set([...$('receipts').querySelectorAll('details[open]')].map(d=>d.dataset.id));
   const receipts=history.map(p=>{

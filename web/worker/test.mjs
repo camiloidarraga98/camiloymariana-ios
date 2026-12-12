@@ -342,3 +342,161 @@ test('la selección anterior sigue intacta al compartir una compra en dos navega
   assert.deepEqual(await (await request(env,path)).json(),finished);
   assert.deepEqual(await readList(env),previous);
 });
+
+import {PushHub,settingsStorage} from '../dist/server/index.js';
+import {localStorageSQL} from './local-db.mjs';
+import {localMarket} from './local-market.mjs';
+
+function settingsEnv() {
+  const storage=localStorageSQL();
+  const changes=[];
+  const settings=settingsStorage(storage);
+  const LIVE={getByName:()=>({async fetch(url,options) {
+    if (url==='https://live.internal/settings') return settings(options.body && JSON.parse(options.body));
+    changes.push(JSON.parse(options.body));
+    return new Response(null,{status:204});
+  }})};
+  return {LIVE,MERCADO:localMarket(),storage,changes};
+}
+const settingsPath='/api/configuracion';
+test('tiendas compartidas con revisiones, validación y persistencia',async()=>{
+  const env=settingsEnv();
+  const initial=await (await request(env,settingsPath)).json();
+  assert.deepEqual(initial,{revision:0,stores:['PriceSmart','Carulla','Éxito','Costco'],trash:[]});
+  const save=(stores,headers)=>request(env,settingsPath,'POST',{kind:'stores',revision:0,stores},headers);
+  for (const options of [['  '],['ÉXITO','exito'],['Otra tienda'],['—'],['a\nb'],['a'.repeat(61)],[9],null]) {
+    assert.equal((await save(options)).status,400);
+  }
+  assert.equal((await save(['Uno'],{Origin:'https://otro.invalid'})).status,403);
+  const outcomes=await Promise.all([save(['  Tienda  A ']),save(['  Tienda  A '])]);
+  assert.deepEqual(outcomes.map(r=>r.status).sort(),[200,409]);
+  const stored=await (await request(env,settingsPath)).json();
+  assert.deepEqual(stored,{revision:1,stores:['Tienda A'],trash:[]});
+  assert.deepEqual(await settingsStorage(env.storage)().json(),stored);
+  assert.deepEqual(env.changes,[{type:'catalog'}]);
+});
+
+test('papelera compartida solo para compras finalizadas, sin tocar carrito, consumos ni existencias',async()=>{
+  const env=settingsEnv(), path='/v1/household';
+  const id=crypto.randomUUID().toUpperCase(),line={id:'fruta',name:'Fruta',category:'Alimentos',quantity:1,checked:true};
+  const draft={store:'Local',id,lines:[line],startedAt:Date.now()/1000};
+  const move=(kind,revision,confirmed=true)=>request(env,settingsPath,'POST',{id,kind,revision,confirmed});
+  await request(env,path,'POST',{kind:'cart',revision:0,draft,references:[]});
+  assert.equal((await move('trash',0)).status,404);
+  await request(env,path,'POST',{kind:'finish',revision:1,purchase:{id,store:draft.store,lines:[line]}});
+  const snapshot=async()=>await (await request(env,path)).json();
+  const before=await snapshot();
+  assert.equal(before.inventory.stock.fruta,id);
+  assert.equal((await move('trash',0,false)).status,400);
+  assert.deepEqual((await (await move('trash',0)).json()).trash,[id.toLowerCase()]);
+  assert.deepEqual((await (await request(env,settingsPath)).json()).trash,[id.toLowerCase()]);
+  assert.equal((await move('restore',0)).status,409);
+  assert.deepEqual(await snapshot(),before);
+  await request(env,path,'POST',{kind:'empty',revision:2,productID:'fruta',purchaseID:id,eventID:crypto.randomUUID()});
+  const emptied=await snapshot();
+  assert.equal(emptied.inventory.reports.length,1);
+  assert.deepEqual((await (await move('restore',1)).json()).trash,[]);
+  assert.deepEqual(await snapshot(),emptied);
+});
+
+const alerts='/api/avisos', enroll=alerts+'/registro', outcome=alerts+'/resultado';
+const broadcast=(env,notice)=>request(env,alerts,'POST',notice,{Origin:url});
+const registration=(digit='a')=>({key:digit.repeat(64),token:digit.repeat(66)});
+const notice=()=>({id:crypto.randomUUID(),title:'Mercado',message:'Prueba local',confirmed:true});
+
+async function pushEnv(t) {
+  const calls=[],responses=[];
+  // All outbound traffic is intercepted, including code paths that fail tests.
+  t.mock.method(globalThis,'fetch',async(path,options)=>{
+    calls.push({path,options});
+    return responses.shift()??new Response(null,{status:200});
+  });
+  const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+  const material=Buffer.from(await crypto.subtle.exportKey('pkcs8',pair.privateKey)).toString('base64');
+  const env={APNS_KEY_ID:'LOCALKEY01',APNS_PRIVATE_KEY:'-----BEGIN PRIVATE KEY-----\n'+material+'\n-----END PRIVATE KEY-----'};
+  const storage=localStorageSQL();
+  const hub=new PushHub({storage},env);
+  env.PUSH={getByName:()=>hub};
+  return {env,storage,hub,calls,responses,publicKey:pair.publicKey};
+}
+
+test('sin APNs permite consultar el panel pero no intenta enviar ni registra destinatarios',async()=>{
+  const env={};
+  assert.deepEqual(await (await request(env,alerts)).json(),{ready:false,subscribed:false,retryAfter:0});
+  assert.equal((await broadcast(env,notice())).status,503);
+  assert.equal((await request(env,enroll,'POST',registration())).status,503);
+  assert.equal((await request(env,alerts,'POST',notice())).status,403);
+  assert.equal((await request(env,alerts,'POST',notice(),{Origin:'https://otro.invalid'})).status,403);
+  assert.equal((await request(env,enroll,'GET')).status,405);
+  assert.equal((await request(env,enroll,'POST',registration(),{Origin:url})).status,403);
+  assert.equal((await request(env,alerts+'?token=test')).status,404);
+});
+
+test('avisos requieren confirmación y destinatarios, respetan límites y no exponen identificadores',async t=>{
+  const {env,calls}=await pushEnv(t);
+  const payload=notice();
+  assert.equal((await broadcast(env,payload)).status,409);
+  assert.equal((await request(env,enroll,'POST',{key:'bad',token:'bad'})).status,400);
+  assert.equal((await request(env,enroll,'POST',registration())).status,204);
+  for (const edit of [{title:'a'.repeat(61)},{message:' '},{message:'z'.repeat(241)},{title:'a\nb'},
+      {confirmed:false},{id:'bad'},{tokens:['x']}]) {
+    assert.equal((await broadcast(env,{...payload,...edit})).status,400);
+  }
+  const responses=await Promise.all([broadcast(env,payload),broadcast(env,payload)]);
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,202]);
+  assert.equal((await broadcast(env,{...payload,title:'Otra'})).status,409);
+  assert.equal((await broadcast(env,notice())).status,429);
+  assert.equal((await broadcast(env,{...notice(),title:'Distinto'})).status,429);
+  const status=await (await request(env,alerts)).json();
+  assert.deepEqual(Object.keys(status).sort(),['ready','retryAfter','subscribed']);
+  assert.ok(status.retryAfter>0 && status.subscribed);
+  assert.equal(calls.length,0);
+});
+
+test('APNs simulado firma, rota tokens, excluye bajas y retira solo tokens expirados',async t=>{
+  const {env,storage,hub,calls,responses,publicKey}=await pushEnv(t);
+  for (const device of [registration(),registration('b'),registration('c'),{...registration(),token:'d'.repeat(68)}])
+    assert.equal((await request(env,enroll,'POST',device)).status,204);
+  const data=notice();
+  assert.deepEqual(await (await broadcast(env,data)).json(),{accepted:0,pending:3,failed:0});
+  assert.equal((await request(env,enroll,'DELETE',{key:registration('c').key})).status,204);
+  responses.push(Response.json({reason:'Unregistered'},{status:410}));
+  await hub.alarm();
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls.map(c=>c.path.split('/').at(-1)).sort(),['b'.repeat(66),'d'.repeat(68)]);
+  const {path,options}=calls[0];
+  assert.equal(new URL(path).origin,'https://api.push.apple.com');
+  assert.equal(options.redirect,'manual');
+  assert.equal(options.headers['apns-topic'],'co.camiloymariana.mercado.private');
+  assert.equal(options.headers['apns-push-type'],'alert');
+  assert.equal(options.headers['apns-collapse-id'],data.id);
+  const [head,body,sig]=options.headers.authorization.slice(7).split('.');
+  assert.equal(JSON.parse(Buffer.from(head,'base64url')).alg,'ES256');
+  assert.equal(JSON.parse(Buffer.from(body,'base64url')).iss,'AYHVYN8BJF');
+  assert.equal(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},publicKey,
+    Buffer.from(sig,'base64url'),Buffer.from(head+'.'+body)),true);
+  assert.deepEqual(JSON.parse(options.body).aps.alert,{title:data.title,subtitle:'Aviso público de Mercado',body:data.message});
+  assert.equal(storage.sql.exec('SELECT * FROM devices').toArray().length,1);
+  assert.equal(storage.sql.exec('SELECT message FROM alerts').toArray()[0].message,null);
+  const r=await request(env,outcome,'POST',{id:data.id},{Origin:url});
+  assert.deepEqual(await r.json(),{accepted:1,pending:0,failed:2});
+  await broadcast(env,data);
+  await hub.alarm();
+  assert.equal(calls.length,2);
+});
+
+test('un fallo temporal se reintenta sin repetir los destinos ya aceptados',async t=>{
+  const {env,storage,hub,calls,responses}=await pushEnv(t);
+  for (const device of [registration(),registration('b')]) await request(env,enroll,'POST',device);
+  responses.push(new Response(null,{status:503}));
+  const data=notice();
+  await broadcast(env,data);
+  await hub.alarm();
+  assert.equal(calls.length,2);
+  assert.equal(storage.sql.exec('SELECT attempts FROM deliveries').toArray()[0].attempts,1);
+  storage.sql.exec('UPDATE deliveries SET due=0');
+  await new PushHub({storage},env).alarm();
+  assert.equal(calls.length,3);
+  assert.equal(calls[0].path,calls[2].path);
+  assert.deepEqual(await (await broadcast(env,data)).json(),{accepted:2,pending:0,failed:0});
+});

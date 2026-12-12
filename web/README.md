@@ -38,6 +38,26 @@ El navegador usa `/v1/household` en su mismo origen. El binding de servicio `MER
 
 El servidor de desarrollo usa una simulación en memoria del binding, aislada de Cloudflare. Reiniciar el proceso la vacía. El Worker publicado requiere el binding real y no usa la simulación.
 
+## Configuración
+
+El engranaje abre [Configuración](https://camiloymariana.co/#configuracion) desde cualquiera de las dos pestañas. El menú es público. Las tiendas y la papelera son compartidas. Recibir avisos es opcional en cada iPhone.
+
+- **Tiendas** permite añadir, renombrar y quitar hasta 40 sugerencias. Se mantiene «Otra tienda». Los cambios solo afectan a la próxima selección, sin reescribir el carrito ni las compras finalizadas.
+- **Historial de compras** permite enviar una compra finalizada a la papelera y recuperarla. Es un borrado reversible. El historial y las estadísticas excluyen las compras borradas. El registro original sigue en el servicio de Mercado y es visible en su API pública y en clientes antiguos. Se conservan las relaciones con «En casa», los informes de consumo y Deshacer.
+- **Avisos** permite redactar, previsualizar y confirmar un mensaje para los iPhone suscritos. El panel funciona como vista previa si Apple no está configurado. El contenido de los avisos puede aparecer en la pantalla bloqueada.
+
+El archivo `worker/settings.mjs` gestiona `GET` y `POST /api/configuracion`. La sala pública de `LIVE` almacena la revisión, las tiendas y solo los identificadores de las compras enviadas a la papelera. Antes de cambiar la papelera se comprueba la compra por ID en el servicio de Mercado. Un cambio simultáneo devuelve 409 y exige revisar las opciones actuales. El aviso de cambio viaja por el WebSocket existente. Los clientes vuelven a leer los datos del servidor al reconectar.
+
+### Activación de avisos de iPhone
+
+1. Habilita Push Notifications para el identificador de la app de Mercado en Apple Developer. La beta debe incluir el permiso de producción de APNs. Los recordatorios de Carulla son independientes.
+2. En el Worker `camiloymariana-mercado-ensayo`, configura como secretos de Cloudflare `APNS_KEY_ID` y `APNS_PRIVATE_KEY` con el ID y el contenido completo de la clave .p8 de producción de APNs. Usa una clave restringida a la app cuando esté disponible. Mantén ambos valores fuera del proyecto y del chat. El Worker fija el equipo, el identificador de Mercado y el servidor de Apple.
+3. La nueva versión de iPhone necesita permiso explícito en Configuración → Avisos de Mercado. La beta 7 carece del registro APNs. El panel exige al menos una suscripción. La aceptación de Apple no acredita que iOS mostrara el aviso.
+
+Las rutas de avisos usan un Durable Object SQLite separado, `PUSH`. El registro y la baja usan `POST` y `DELETE /api/avisos/registro`. Se conserva el token del dispositivo y un hash de la clave aleatoria de instalación. La web no recibe esas credenciales. La baja retira los envíos pendientes. Una respuesta de token caducado de Apple retira el destinatario. El estado público indica disponibilidad, existencia de suscriptores y espera.
+
+El panel envía a `POST /api/avisos` con ID único y confirmación. Se admite un aviso cada dos minutos y un máximo de 12 en 24 horas para todo el sitio. Un texto idéntico requiere diez minutos. Una alarma procesa lotes de 16 con reintentos limitados y elimina el texto al terminar. `POST /api/avisos/resultado` solo devuelve recuentos del envío indicado. Las pruebas locales generan una clave efímera y simulan Apple sin enviar avisos reales.
+
 ## Catálogo compartido
 
 La web y la app iPhone comparten estas rutas del dominio:

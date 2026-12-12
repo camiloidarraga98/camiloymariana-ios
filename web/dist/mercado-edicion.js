@@ -1,6 +1,7 @@
 import {$, make, button, uuid, normalized, api, selectionList, reference} from './mercado.js?v=12';
 import {connectCatalog} from './en-vivo.js?v=12';
-import {renderHistory, canUndo, nameOf} from './compras.js?v=12';
+import {settings} from './configuracion.js?v=13';
+import {renderHistory, canUndo, nameOf} from './compras.js?v=13';
 
 const shared='/v1/household';
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -360,6 +361,7 @@ function renderNotice() {
 function render() {
   $('market-tab').setAttribute('aria-pressed',String(!historyOpen));
   $('history-tab').setAttribute('aria-pressed',String(historyOpen));
+  preferences.orders();
   if (!snapshot || !categories.length) return;
   $('home').hidden=false;
   $('market').hidden=$('hero').hidden=historyOpen;
@@ -367,7 +369,7 @@ function render() {
   renderCart();
   if (historyOpen) {
     renderDraft();
-    renderHistory(snapshot,undo);
+    renderHistory(snapshot,undo,preferences.removed);
   } else renderMarket();
   renderNotice();
 }
@@ -492,5 +494,6 @@ function adjustSearch() {
 }
 narrow.addEventListener('change',adjustSearch);
 adjustSearch();
-connectCatalog(refreshCatalog);
+const preferences=settings({snapshot:()=>snapshot,render,confirmAction});
+connectCatalog(()=>{ void refreshCatalog(); void preferences.refresh(); });
 void watch();
