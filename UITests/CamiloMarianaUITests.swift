@@ -23,19 +23,42 @@ import XCTest
         }
         XCTFail("No se pudo encontrar la pestaña \(title). Árbol demo: \(app.debugDescription)", file: file, line: line)
     }
+    private func openCategory(_ key: String, in app: XCUIApplication) {
+        let button = app.buttons["category-\(key)"]
+        XCTAssertTrue(button.waitForExistence(timeout: 8))
+        if !button.isHittable { app.swipeUp() }
+        button.tap()
+    }
+    func testCardAndRowLayoutsShowTheSameSelection() {
+        let app = launch()
+        openCategory("0:0", in: app)
+        app.buttons["product-arandanos"].tap()
+        app.buttons["browse-categories"].tap()
+        let fruit = app.buttons["category-0:0"]
+        XCTAssertTrue(fruit.waitForExistence(timeout: 5))
+        XCTAssertEqual(fruit.value as? String, "4 productos, 1 en la lista")
+        app.buttons["catalog-layout"].tap()
+        let berries = app.buttons["product-arandanos"]
+        XCTAssertTrue(berries.waitForExistence(timeout: 5))
+        XCTAssertTrue(berries.label.contains("retirar de mi lista"))
+        app.buttons["catalog-basket"].tap()
+        XCTAssertTrue(app.buttons["shopping-arandanos"].waitForExistence(timeout: 5))
+    }
     func testCatalogListBoughtAndUndo() async {
         let app = launch()
+        openCategory("0:0", in: app)
         app.buttons["product-arandanos"].tap()
         tapTab("Mi lista", in: app)
         let row = app.buttons["shopping-arandanos"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        XCTAssertTrue(app.staticTexts["1 comprados"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["1 comprado"].waitForExistence(timeout: 10))
         app.buttons["undo"].tap()
-        XCTAssertTrue(app.staticTexts["1 pendientes"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["1 pendiente"].waitForExistence(timeout: 10))
     }
     func testDuoCatalogUsesTwoColumnsInRegularWidth() {
         let app = launch(extra: ["--catalog-regular"])
+        openCategory("0:0", in: app)
         let first = app.buttons["product-arandanos"]
         let second = app.buttons["product-manzanas"]
         XCTAssertTrue(first.waitForExistence(timeout: 10))
@@ -49,6 +72,7 @@ import XCTest
     func testDuoCatalogRetainsRowsInCompactAndAccessibilityWidths() {
         for arguments in [["--catalog-compact"], ["--catalog-regular", "--catalog-accessibility-text"]] {
             let app = launch(extra: arguments)
+            openCategory("0:0", in: app)
             let first = app.buttons["product-arandanos"]
             let second = app.buttons["product-manzanas"]
             XCTAssertTrue(first.waitForExistence(timeout: 10))
@@ -67,6 +91,7 @@ import XCTest
         XCTAssertFalse(app.buttons["product-arandanos"].exists)
         search.buttons.firstMatch.tap()
         app.buttons["aisle-Hogar"].tap()
+        openCategory("1:0", in: app)
         XCTAssertTrue(app.buttons["product-jabon-manos"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["product-limon"].exists)
     }
@@ -93,6 +118,7 @@ import XCTest
     }
     func testPurchaseResumesThenSavesAndLeavesListUntouched() {
         let app = launch()
+        openCategory("0:0", in: app)
         app.buttons["product-arandanos"].tap()
         tapTab("Compras", in: app)
         app.buttons["purchase-new"].tap()
@@ -114,7 +140,7 @@ import XCTest
         app.buttons["purchase-stats"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["purchase-frequency-arandanos"].firstMatch.waitForExistence(timeout: 10))
         tapTab("Mi lista", in: app)
-        XCTAssertTrue(app.staticTexts["1 pendientes"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["1 pendiente"].waitForExistence(timeout: 10))
     }
     func testCarullaRemindersAreOptionalAndIndependent() {
         let app = launch()

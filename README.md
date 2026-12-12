@@ -38,11 +38,17 @@ Consulta [Distribution/PRIVATE-CI.md](Distribution/PRIVATE-CI.md) para verificar
 
 La validación original en Linux compiló y probó el núcleo y comprobó estructuralmente la sintaxis SwiftUI, el proyecto y los esquemas. Esos resultados no son una validación visual en simulador. La beta confirmada en TestFlight se generó en un flujo posterior; no atribuir su compilación ni su firma a estas evidencias locales. App Store sigue fuera del alcance autorizado.
 
-Para compilar y correr las tres pruebas UI en un Mac:
+Para compilar y ejecutar las pruebas de interfaz en un Mac, usa el script del proyecto.
 
 ```sh
 bash Tools/check-ios.sh
 ```
+
+## Interfaz del mercado
+
+La web y la app abren el catálogo con tarjetas ilustradas. Cada tarjeta indica cuántos productos tiene y cuántos están en la lista. Toca una tarjeta para abrir su categoría o usa el botón de filas para recorrer todos los productos. La búsqueda muestra los resultados directamente.
+
+En «Mi lista» los productos se agrupan por categoría. Al marcar una compra se actualiza el progreso sin mover la fila mientras está activo el filtro Todos. En la web de escritorio, el panel lateral permite marcar las cinco selecciones más recientes desde el catálogo. En iPhone, el botón de canasta lleva a la lista completa. Los importes de Compras y los avisos de Carulla siguen en el dispositivo.
 
 ## Catálogo compartido
 
@@ -101,7 +107,7 @@ La identidad `co.camiloymariana.mercado.private` y la ficha de Camilo y Mariana 
 - `App/`: interfaz SwiftUI y configuración iOS.
 - `Sources/MercadoCore/`: modelos del contrato, API, estado observable y lista compartida.
 - `Tests/MercadoCoreTests/`: lógica, mocks y aceptación compartida.
-- `UITests/`: tres recorridos UI preparados para simulador, pendientes de ejecución.
+- `UITests/`: recorridos de interfaz preparados para el simulador, pendientes de ejecución.
 - `Tools/`: servidor local, web de prueba, lectores y comprobaciones.
 - `Validation/`: resultados reproducibles de cloud.
 

@@ -11,7 +11,7 @@ enum AppTab: Hashable { case catalog, list, purchases }
     @State private var tab = AppTab.catalog
     @Environment(\.scenePhase) private var phase
     @ViewBuilder private var catalogView: some View {
-        let view = CatalogView(store: store, isDemo: isDemo)
+        let view = CatalogView(store: store, isDemo: isDemo) { tab = .list }
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if isDemo && args.contains("--uitesting") && args.contains("--catalog-compact") {

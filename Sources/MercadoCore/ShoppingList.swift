@@ -13,6 +13,37 @@ public struct ShoppingEntry: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// A presentation of the list. Checking an item never changes its position.
+public struct ShoppingSection: Identifiable, Sendable {
+    public let category: String
+    public let key: String
+    public let items: [ShoppingEntry]
+    public var id: String { category }
+}
+
+extension Catalog {
+    public func shoppingSections(_ entries: [ShoppingEntry], query: String = "", bought: Bool? = nil) -> [ShoppingSection] {
+        let terms = query.searchKey.split(whereSeparator: { $0.isWhitespace })
+        let matches = entries.filter { entry in
+            if let bought, entry.isBought != bought { return false }
+            let text = [entry.name, entry.category, entry.note ?? ""].joined(separator: " ").searchKey
+            return terms.allSatisfy { text.contains($0) }
+        }
+        var groups = Dictionary(grouping: matches, by: \.category)
+        var sections: [ShoppingSection] = []
+        for category in categories {
+            guard let items = groups.removeValue(forKey: category.label) else { continue }
+            sections.append(ShoppingSection(category: category.label, key: category.key, items: items))
+        }
+        // A saved product can outlive its original catalog entry or category.
+        for entry in matches {
+            guard let items = groups.removeValue(forKey: entry.category) else { continue }
+            sections.append(ShoppingSection(category: entry.category, key: "", items: items))
+        }
+        return sections
+    }
+}
+
 public struct SharedShoppingList: Codable, Equatable, Sendable {
     public let revision: Int
     public let items: [ShoppingEntry]

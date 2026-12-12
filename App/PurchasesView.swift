@@ -15,9 +15,14 @@ import MercadoCore
     var body: some View {
         List {
             Section {
-                BrandHeader(subtitle: "Historial y hábitos de tu mercado")
-                Label("Guardado en este iPhone", systemImage: "lock")
-                    .font(.caption).foregroundStyle(Palette.muted)
+                BrandHeader(title: "Mis", subtitle: "compras")
+                    .listRowInsets(EdgeInsets())
+                HStack {
+                    Label("Solo en este iPhone", systemImage: "lock.fill")
+                    Spacer()
+                    Text(purchases.ledger.history.count == 1 ? "1 registro" : "\(purchases.ledger.history.count) registros")
+                }
+                .font(.caption).foregroundStyle(Palette.muted)
             }
             .listRowBackground(Palette.ivory).listRowSeparator(.hidden)
 
@@ -52,11 +57,21 @@ import MercadoCore
                 Section("Historial") {
                     ForEach(purchases.ledger.history) { purchase in
                         NavigationLink { PurchaseDetail(purchase: purchase) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(purchase.store)
-                                Text(purchase.finishedAt.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption).foregroundStyle(Palette.muted)
-                            }
+                            HStack(spacing: 12) {
+                                Image(systemName: "basket")
+                                    .foregroundStyle(Palette.olive)
+                                    .frame(width: 40, height: 40)
+                                    .background(Palette.olive.opacity(0.10), in: Circle())
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(purchase.store).font(.headline)
+                                    Text(purchase.finishedAt.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.caption).foregroundStyle(Palette.muted)
+                                    if let receipt = purchase.receipt {
+                                        Text(receipt.amount.formatted(.currency(code: receipt.currency.rawValue)))
+                                            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.olive)
+                                    }
+                                }
+                            }.padding(.vertical, 3)
                         }
                         .accessibilityIdentifier("purchase-history-row")
                     }
@@ -75,6 +90,7 @@ import MercadoCore
         .toolbarBackground(Palette.ivory, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
+            ToolbarItem(placement: .principal) { MarketWordmark() }
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink {
                     CarullaRemindersView(reminders: reminders)

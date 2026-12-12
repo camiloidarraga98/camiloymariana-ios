@@ -73,7 +73,8 @@ final class CarullaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
     var body: some View {
         List {
             Section {
-                BrandHeader(subtitle: "Recordatorios de Carulla")
+                BrandHeader(title: "Avisos", subtitle: "de Carulla")
+                    .listRowInsets(EdgeInsets())
                 Text("Tú eliges si quieres un aviso para revisar las ofertas. No confirma descuentos vigentes.")
                     .font(.subheadline).foregroundStyle(Palette.muted)
             }.listRowBackground(Palette.ivory).listRowSeparator(.hidden)

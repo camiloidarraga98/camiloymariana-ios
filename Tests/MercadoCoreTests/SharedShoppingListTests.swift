@@ -288,3 +288,33 @@ private struct ReconnectingCatalog: CatalogAPI, MarketEventSource {
         XCTAssertFalse(phone.isLive)
     }
 }
+
+final class ShoppingSectionTests: XCTestCase {
+    func testMarkingKeepsItemsInPlaceAndHiddenProductsStayVisible() throws {
+        var catalog = try Catalog.demo()
+        let lime = ShoppingEntry(product: Product(id: "limon", name: "Limón"), category: "Frutas y verduras")
+        let berries = ShoppingEntry(product: Product(id: "arandanos", name: "Arándanos"), category: lime.category)
+        let milk = ShoppingEntry(product: Product(id: "leche", name: "Leche"), category: "Lácteos y huevos")
+        let older = ShoppingEntry(product: Product(id: "antiguo", name: "Otro"), category: "Categoría anterior")
+        var entries = [older, milk, lime, berries]
+        let before = catalog.shoppingSections(entries)
+        XCTAssertEqual(before.map(\.key), ["0:0", "0:2", ""])
+        XCTAssertEqual(before.flatMap(\.items).map(\.id), ["limon", "arandanos", "leche", "antiguo"])
+        catalog.remove(productID: lime.id)
+        entries[2].isBought = true
+        let after = catalog.shoppingSections(entries)
+        XCTAssertEqual(before.flatMap(\.items).map(\.id), after.flatMap(\.items).map(\.id))
+        XCTAssertEqual(after.first?.items.first?.isBought, true)
+    }
+
+    func testFilterCombinesNameCategoryNotesAndPurchasedState() throws {
+        let catalog = try Catalog.demo()
+        let lime = ShoppingEntry(product: Product(id: "limon", name: "Limón", note: "Verdes"),
+                                 category: "Frutas y verduras", isBought: true)
+        let milk = ShoppingEntry(product: Product(id: "leche", name: "Leche"), category: "Lácteos y huevos")
+        let result = catalog.shoppingSections([lime, milk], query: " VERDES limon  Frutas ", bought: true)
+        XCTAssertEqual(result.flatMap(\.items), [lime])
+        XCTAssertTrue(catalog.shoppingSections([lime, milk], query: "limon", bought: false).isEmpty)
+        XCTAssertEqual(catalog.shoppingSections([lime, milk], bought: false).flatMap(\.items), [milk])
+    }
+}
