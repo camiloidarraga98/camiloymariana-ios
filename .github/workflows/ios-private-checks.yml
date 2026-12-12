@@ -1,4 +1,4 @@
-name: Camilo y Mariana · iOS privado sin firma
+name: Camilo y Mariana · iOS sin firma
 
 on:
   workflow_dispatch:
@@ -17,17 +17,21 @@ permissions:
   contents: read
 
 concurrency:
-  group: cm-private-ios-${{ github.ref }}
+  group: cm-ios-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   ios_checks:
     name: iOS sin firma
-    if: ${{ github.event.repository.private && github.repository_owner == 'camiloidarraga98' && inputs.included_compute_confirmed }}
+    if: >-
+      github.event.repository.visibility == 'public' && github.repository_id == '1489185605' &&
+      github.repository == 'camiloidarraga98/camiloymariana-ios' &&
+      github.ref == 'refs/heads/release/duo-beta-3' &&
+      github.actor == 'camiloidarraga98' && inputs.included_compute_confirmed
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - name: Obtener este repositorio privado
+      - name: Obtener la revisión seleccionada
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -57,16 +61,3 @@ jobs:
         env:
           CM_SIMULATOR_MODEL: iPhone Duo
         run: bash Tools/check-ios.sh
-      - name: Conservar solo diagnósticos privados
-        if: ${{ always() }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: cm-ios-checks-${{ github.run_id }}
-          retention-days: 1
-          compression-level: 9
-          if-no-files-found: warn
-          path: |
-            build/ci/*.log
-            build/ci/*.json
-            build/ci/ios-ui.xcresult
-            build/beta/*.log
