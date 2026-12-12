@@ -53,10 +53,16 @@ def main():
     build_number = os.environ.get("CM_BUILD_NUMBER", "")
     if not re.fullmatch(r"[1-9][0-9]{0,8}", build_number):
         raise SystemExit("Número de build inválido.")
+    config = json.loads((root / "Distribution/beta-config.json").read_text())
+    if build_number != config["buildNumber"]:
+        raise SystemExit("La compilación solicitada no coincide con la versión verificada.")
     upload = os.environ.get("CM_UPLOAD_TO_TESTFLIGHT") == "true"
     output = root / "build/distribution"
     output.mkdir(parents=True, exist_ok=True)
     receipt = {"bundle": BUNDLE, "team": TEAM, "build": build_number, "archive": "not_started", "export": "not_started", "upload": "not_requested", "processing": "not_started"}
+    receipt.update({"version": config["marketingVersion"], "appID": config["appStoreConnectAppID"],
+                    "commit": os.environ["GITHUB_SHA"], "run": os.environ["GITHUB_RUN_ID"],
+                    "checks": os.environ.get("CM_CHECKS_RUN_ID")})
     def save():
         (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     def run(args, label, log=None):
@@ -127,7 +133,8 @@ def main():
         run(["xcodebuild", "-project", "CamiloMariana.xcodeproj", "-scheme", "CamiloMariana TestFlight", "-configuration", "Release", "-destination", "generic/platform=iOS", "-archivePath", str(archive), "-derivedDataPath", "build/distribution/DerivedData", "archive", "CURRENT_PROJECT_VERSION=" + build_number, "OTHER_CODE_SIGN_FLAGS=--keychain " + str(keychain)], "Archive firmado", "archive.log")
         app = archive / "Products/Applications/CamiloMariana.app"
         info = plistlib.loads((app / "Info.plist").read_bytes())
-        if info["CFBundleIdentifier"] != BUNDLE or info["CFBundleVersion"] != build_number:
+        if (info["CFBundleIdentifier"] != BUNDLE or info["CFBundleVersion"] != build_number
+                or info["CFBundleShortVersionString"] != config["marketingVersion"]):
             raise ValueError("La identidad o versión del archivo no coincide con la beta solicitada.")
         run(["codesign", "--verify", "--deep", "--strict", str(app)], "Verificación de firma")
         receipt["archive"] = "signed_and_verified"; save()

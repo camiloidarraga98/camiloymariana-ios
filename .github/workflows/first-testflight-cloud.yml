@@ -1,7 +1,11 @@
-name: Camilo y Mariana · beta 2 iPhone Duo firmada
+name: Camilo y Mariana · beta 3 interna
 on:
   workflow_dispatch:
     inputs:
+      checks_run_id:
+        description: Ejecución de iOS sin firma aprobada para este mismo commit
+        required: true
+        type: string
       issue_number:
         description: Número del registro privado de coordinación
         required: true
@@ -12,6 +16,7 @@ on:
         type: boolean
         default: false
 permissions:
+  actions: read
   contents: read
   issues: write
 concurrency:
@@ -19,16 +24,27 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ios:
-    if: ${{ github.event.repository.private && github.repository == 'camiloidarraga98/camiloymariana-ios' && github.ref == 'refs/heads/release/duo-beta-2' && github.actor == 'camiloidarraga98' && inputs.approved }}
+    if: >-
+      github.event.repository.private && github.repository == 'camiloidarraga98/camiloymariana-ios' &&
+      github.ref == 'refs/heads/release/duo-beta-3' && github.actor == 'camiloidarraga98' &&
+      github.run_attempt == '1' && inputs.approved
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Verificar pruebas de iOS del mismo commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CM_CHECKS_RUN_ID: ${{ inputs.checks_run_id }}
+        run: python3 Tools/verify_private_checks.py
       - run: python3 Tools/select_xcode.py --github-env "$GITHUB_ENV"
-      - name: Exigir SDK de iOS 27.1 o posterior
-        run: python3 -c 'import sys; assert tuple(map(int,sys.argv[1].split("."))) >= (27, 1)' "$(xcrun --sdk iphoneos --show-sdk-version)"
+      - name: Verificar Xcode, SDK de iOS 27.1 o posterior y versión de la app
+        run: |
+          set -euo pipefail
+          python3 Tools/check_apple_toolchain.py
+          python3 Tools/check_beta.py
       - name: Validar el alcance y preparar recepción cifrada
         shell: bash
         env:
@@ -45,18 +61,14 @@ jobs:
           "$ssl" req -new -x509 -newkey rsa:3072 -nodes -days 1 -sha256 -subj "/CN=CM TestFlight run $GITHUB_RUN_ID" -keyout "$dir/key.pem" -out "$dir/cert.pem" >/dev/null 2>&1
           cert="$(base64 < "$dir/cert.pem" | tr -d '\r\n')"
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments" -f body="CM-PUB-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT $cert" --silent
-      - name: Verificar metadatos de entrega antes de firmar
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 Tools/check_beta.py
       - name: Firmar y subir únicamente a TestFlight interno
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           CM_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
-          CM_BUILD_NUMBER: '2'
+          CM_CHECKS_RUN_ID: ${{ inputs.checks_run_id }}
+          CM_BUILD_NUMBER: '3'
           CM_UPLOAD_TO_TESTFLIGHT: 'true'
         run: |
           set -euo pipefail
@@ -95,6 +107,4 @@ jobs:
           name: cm-duo-beta-${{ github.run_id }}
           retention-days: 1
           if-no-files-found: ignore
-          path: |
-            build/distribution/*.log
-            build/distribution/receipt.json
+          path: build/distribution/receipt.json
