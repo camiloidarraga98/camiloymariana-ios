@@ -60,6 +60,17 @@ import Observation
         await refreshList()
     }
 
+    // Refresh the generic catalog on its own schedule. No household actions,
+    // IDs, device credentials or subscriptions enter the public list channel.
+    public func followCatalogOnly() async {
+        guard sharedList == nil else { return }
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(30)) }
+            catch { return }
+            await refreshInBackground()
+        }
+    }
+
     public func followMarket() async {
         guard usesSharedList else { return }
         purchases?.reload()

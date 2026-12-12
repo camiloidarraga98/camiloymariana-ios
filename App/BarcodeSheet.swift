@@ -2,24 +2,21 @@ import SwiftUI
 import MercadoCore
 
 @MainActor struct BarcodeSheet: View {
-    enum Destination { case cart, list }
     let purchases: PurchaseStore
     let market: MercadoStore
-    let destination: Destination
     @Environment(\.dismiss) private var dismiss
     @State private var stage = Stage.read
 
     private enum Stage {
         case read
         case associate(RetailBarcode)
-        case confirmAdd(ProductReference)
         case saving
         case done(ProductReference)
         case error(String)
     }
 
     private var candidates: [ShoppingEntry] {
-        scanCandidates(market: market, draft: destination == .cart ? purchases.ledger.draft : nil)
+        scanCandidates(market: market, draft: purchases.ledger.draft)
     }
 
     var body: some View {
@@ -28,8 +25,7 @@ import MercadoCore
                 switch stage {
                 case .read:
                     VStack(spacing: 0) {
-                        Text(destination == .cart ? "Se marcará en la compra en curso."
-                             : market.usesSharedList ? "Se marcará como comprado en la lista pública." : "Se marcará como comprado en Mi lista.")
+                        Text("Se marcará en el carrito. Pasará a En casa al finalizar la compra.")
                             .font(.footnote).foregroundStyle(Palette.muted)
                             .padding(.horizontal).padding(.top, 12)
                         BarcodeCapture(didRead: resolve)
@@ -37,19 +33,6 @@ import MercadoCore
                 case .associate(let code):
                     ReferenceForm(code: code, options: candidates, original: nil, action: "Asociar y marcar") { reference in
                         apply(reference)
-                    }
-                case .confirmAdd(let reference):
-                    ContentUnavailableView {
-                        Label(reference.productName, systemImage: "cart.badge.plus")
-                    } description: {
-                        Text(market.usesSharedList
-                             ? "No está en Mi lista. Al añadirlo aparecerá como comprado para todos."
-                             : "El producto no está en Mi lista.")
-                    } actions: {
-                        Button("Añadir y marcar") { apply(reference, allowAdd: true) }
-                            .buttonStyle(MarketActionStyle())
-                            .accessibilityIdentifier("barcode-add")
-                        Button("Escanear otro") { stage = .read }
                     }
                 case .saving:
                     ProgressView("Guardando…")
@@ -60,7 +43,7 @@ import MercadoCore
                         Text(reference.productName).font(.system(.title, design: .serif))
                             .accessibilityIdentifier("barcode-done")
                         Text(reference.label).font(.headline)
-                        Text(destination == .cart ? "Marcado en la compra" : "Marcado en Mi lista")
+                        Text("Marcado en el carrito")
                             .foregroundStyle(Palette.muted)
                         Button { stage = .read } label: {
                             Label("Escanear otro", systemImage: "barcode.viewfinder").frame(minHeight: 40)
@@ -95,7 +78,7 @@ import MercadoCore
 
     private var title: String {
         if case .associate = stage { return "Asociar código" }
-        return destination == .cart ? "Escanear en la compra" : "Escanear en Mi lista"
+        return "Escanear en la compra"
     }
 
     private func resolve(_ code: RetailBarcode) {
@@ -107,39 +90,19 @@ import MercadoCore
         }
     }
 
-    private func apply(_ reference: ProductReference, allowAdd: Bool = false) {
+    private func apply(_ reference: ProductReference) {
         guard !saving else { return }
         guard let entry = candidates.first(where: { $0.id == reference.productID }) else {
             stage = .error("No encontramos el producto. Actualiza el catálogo o corrige la asociación en Compras → Códigos y marcas.")
             return
         }
-        if destination == .cart {
-            guard purchases.scan(reference, entry: entry) else { return reportSaveError() }
-            stage = .saving
-            Task {
-                await purchases.waitForSync()
-                if purchases.ledger.draft?.lines.contains(where: { $0.checked && $0.references.contains(reference) }) == true {
-                    stage = .done(reference)
-                } else { reportSaveError() }
-            }
-            return
-        }
-        if !allowAdd && !market.contains(reference.productID) {
-            stage = .confirmAdd(reference)
-            return
-        }
-        guard purchases.saveReference(reference) else { return reportSaveError() }
+        guard purchases.scan(reference, entry: entry) else { return reportSaveError() }
         stage = .saving
         Task {
             await purchases.waitForSync()
-            guard purchases.reference(for: reference.barcode) == reference else { return reportSaveError() }
-            if await market.markScanned(reference, allowAdd: allowAdd) {
+            if purchases.ledger.draft?.lines.contains(where: { $0.checked && $0.references.contains(reference) }) == true {
                 stage = .done(reference)
-            } else {
-                let reason = market.errorMessage ?? "Revisa la conexión y vuelve a intentarlo."
-                market.errorMessage = nil
-                stage = .error("La asociación se guardó. \(reason)")
-            }
+            } else { reportSaveError() }
         }
     }
 
@@ -156,7 +119,6 @@ import MercadoCore
         ShoppingEntry(product: Product(id: line.id, name: line.name, note: line.note),
                       category: line.category, quantity: line.quantity)
     }
-    items.append(contentsOf: market.entries)
     for category in market.catalog.categories {
         items.append(contentsOf: category.items.map { ShoppingEntry(product: $0, category: category.label) })
     }
@@ -199,7 +161,7 @@ import MercadoCore
         List {
             Section {
                 Label(code.value, systemImage: "barcode").monospacedDigit()
-            } footer: { Text("En el mercado compartido, las marcas y los códigos son públicos.") }
+            } footer: { Text("Las marcas y los códigos solo se comparten con tu hogar.") }
             if let chosen {
                 Section("Producto") {
                     Button { productID = nil; query = "" } label: {
@@ -229,10 +191,10 @@ import MercadoCore
                 .listRowBackground(Color.clear).accessibilityIdentifier("barcode-associate")
             } else {
                 Section("Elige el producto") {
-                    TextField("Buscar en la lista y el catálogo", text: $query)
+                    TextField("Buscar en Mercado", text: $query)
                         .accessibilityIdentifier("barcode-product-search")
                     if results.isEmpty {
-                        Text("No hay coincidencias. Puedes añadir el producto en Catálogo.")
+                        Text("No hay coincidencias. Puedes añadir el producto en Mercado.")
                             .foregroundStyle(Palette.muted)
                     }
                     ForEach(results) { item in
@@ -268,7 +230,7 @@ import MercadoCore
         List {
             if purchases.ledger.references.isEmpty {
                 ContentUnavailableView("Aún no hay códigos", systemImage: "barcode.viewfinder",
-                                       description: Text("Escanea desde Mi lista o una compra en curso para asociar una marca."))
+                                       description: Text("Escanea en una compra en curso para asociar una marca."))
                     .listRowBackground(Palette.ivory)
             } else if matches.isEmpty {
                 ContentUnavailableView.search(text: query).listRowBackground(Palette.ivory)

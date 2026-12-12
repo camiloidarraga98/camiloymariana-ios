@@ -1,17 +1,20 @@
 import SwiftUI
 import MercadoCore
 
-enum AppTab: Hashable { case catalog, list, purchases }
+enum AppTab: Hashable { case catalog, purchases }
 
 @MainActor struct RootView: View {
     @Bindable var store: MercadoStore
     let isDemo: Bool
     let purchases: PurchaseStore
+    let household: HouseholdLink
     let reminders: CarullaReminders
     @State private var tab = AppTab.catalog
     @Environment(\.scenePhase) private var phase
     @ViewBuilder private var catalogView: some View {
-        let view = CatalogView(store: store, isDemo: isDemo) { tab = .list }
+        let view = CatalogView(store: store, purchases: purchases, link: household, isDemo: isDemo) {
+            tab = .purchases
+        }
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if isDemo && args.contains("--uitesting") && args.contains("--catalog-compact") {
@@ -36,26 +39,23 @@ enum AppTab: Hashable { case catalog, list, purchases }
                 catalogView
                     .safeAreaInset(edge: .bottom) { UndoBanner(store: store) }
             }
-            .tabItem { Label("Catálogo", systemImage: "square.grid.2x2") }
+            .tabItem { Label("Mercado", systemImage: "square.grid.2x2") }
             .tag(AppTab.catalog)
             NavigationStack {
-                ShoppingListView(store: store, purchases: purchases, browseCatalog: { tab = .catalog },
-                                 showPurchases: { tab = .purchases })
-                    .safeAreaInset(edge: .bottom) { UndoBanner(store: store) }
-            }
-            .tabItem { Label("Mi lista", systemImage: "checklist") }
-            .badge(store.pendingCount)
-            .tag(AppTab.list)
-            NavigationStack {
-                PurchasesView(purchases: purchases, market: store, reminders: reminders)
+                PurchasesView(purchases: purchases, market: store, reminders: reminders, householdOrigin: household.origin)
             }
             .tabItem { Label("Compras", systemImage: "cart") }
             .tag(AppTab.purchases)
         }
         .tint(Palette.night)
+        .privacySensitive()
         .task { if !store.hasLoaded { await store.refresh() } }
         .task(id: phase) {
-            if phase == .active { await store.followMarket() }
+            if phase == .active && !isDemo { await store.followCatalogOnly() }
+        }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            await purchases.followHousehold()
         }
         .task { await reminders.refresh() }
         .onChange(of: phase) { _, newPhase in

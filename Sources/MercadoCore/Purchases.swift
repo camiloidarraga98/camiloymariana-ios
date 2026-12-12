@@ -64,6 +64,7 @@ public struct CompletedPurchase: Codable, Equatable, Identifiable, Sendable {
     public let receipt: PurchaseReceipt?
 }
 public struct PurchaseLedger: Codable, Equatable, Sendable {
+    var demoInventory: HouseholdInventory?
     public var draft: PurchaseDraft?
     public var history: [CompletedPurchase]
     public var references: [ProductReference]
@@ -73,6 +74,7 @@ public struct PurchaseLedger: Codable, Equatable, Sendable {
     }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        demoInventory = try values.decodeIfPresent(HouseholdInventory.self, forKey: .demoInventory)
         draft = try values.decodeIfPresent(PurchaseDraft.self, forKey: .draft)
         history = try values.decode([CompletedPurchase].self, forKey: .history)
         references = try values.decodeIfPresent([ProductReference].self, forKey: .references) ?? []
@@ -123,7 +125,12 @@ extension PurchaseLedger {
     }
 }
 @MainActor @Observable public final class PurchaseStore {
-    public static let suggestedStores = ["Costco", "Carulla", "Éxito"]
+    public static let suggestedStores = ["PriceSmart", "Carulla", "Éxito", "Costco"]
+    public private(set) var inventory = HouseholdInventory()
+    public private(set) var needsPairing = false
+    public private(set) var isReporting = false
+    public var homeReady: Bool { storageAvailable && syncMessage == nil && !needsPairing }
+    private let demo: Bool
     public private(set) var ledger = PurchaseLedger()
     public private(set) var storageAvailable = false
     public var error: String?
@@ -145,7 +152,8 @@ extension PurchaseLedger {
             previous.references.contains { reference(for: $0.barcode) == nil }
     }
 
-    public init(storage: any PurchaseLedgerStorage, remote: (any PurchaseSyncAPI)? = nil) {
+    public init(storage: any PurchaseLedgerStorage, remote: (any PurchaseSyncAPI)? = nil, demo: Bool = false) {
+        self.demo = demo && remote == nil
         self.storage = storage
         self.remote = remote
         if remote != nil {
@@ -156,12 +164,18 @@ extension PurchaseLedger {
 
     public func reload() {
         if usesServer { Task { await refresh() }; return }
-        do { ledger = try storage.load(); storageAvailable = true; error = nil }
+        do {
+            ledger = try storage.load()
+            if demo { inventory = ledger.demoInventory ?? HouseholdInventory() }
+            storageAvailable = true
+            error = nil
+        }
         catch { storageAvailable = false; self.error = "No pudimos abrir tus compras guardadas. El historial no se modificó." }
     }
 
     // An older private file is never used as a server cache or uploaded automatically.
     public func importPrevious() {
+        guard !(remote is any HouseholdAPI) else { return }
         guard usesServer, storageAvailable, !isSaving else { return }
         var next = ledger
         let ids = Set(next.history.map(\.id))
@@ -181,33 +195,148 @@ extension PurchaseLedger {
 
     public func refresh() async {
         guard let remote else { return }
-        if reading || isSaving { refreshRequested = true; return }
+        if reading || isSaving || isReporting { refreshRequested = true; return }
         reading = true
         defer { reading = false; refreshIfNeeded() }
         do {
             let state = try await remote.fetchPurchases()
-            if isSaving { refreshRequested = true; return }
+            if isSaving || isReporting { refreshRequested = true; return }
             guard state.revision >= (confirmed?.revision ?? 0) else { return }
             accept(state)
         } catch {
-            if !Task.isCancelled { syncMessage = "Sin conexión con las compras compartidas." }
+            if !lockIfRevoked(error), !Task.isCancelled { syncMessage = "Sin conexión con el hogar. No se guardarán cambios." }
         }
     }
 
+    private func lockIfRevoked(_ failure: Error) -> Bool {
+        guard remote is any HouseholdAPI, let code = failure as? CatalogError,
+              code == .http(401) || code == .http(403) else { return false }
+        needsPairing = true
+        storageAvailable = false
+        confirmed = nil
+        inventory = HouseholdInventory()
+        ledger = PurchaseLedger()
+        syncMessage = "Vincula este iPhone al hogar."
+        return true
+    }
+
     private func accept(_ snapshot: PurchaseSnapshot) {
+        guard snapshot.revision >= (confirmed?.revision ?? 0) else { return }
         confirmed = snapshot
+        needsPairing = false
+        if let latest = snapshot.inventory, latest != inventory { inventory = latest }
         if ledger != snapshot.ledger { ledger = snapshot.ledger }
         storageAvailable = true
         syncMessage = nil
     }
 
     private func refreshIfNeeded() {
-        guard refreshRequested, !isSaving, !reading else { return }
+        guard refreshRequested, !isSaving, !reading, !isReporting else { return }
         refreshRequested = false
         Task { await refresh() }
     }
 
     public func waitForSync() async { await saveTask?.value }
+
+    public func followHousehold() async {
+        guard let service = remote as? any HouseholdAPI else { return }
+        if !needsPairing { await refresh() }
+        while !Task.isCancelled {
+            if needsPairing || isSaving || isReporting || reading {
+                try? await Task.sleep(for: .milliseconds(needsPairing ? 500 : 100))
+                continue
+            }
+            guard let base = confirmed, syncMessage == nil else {
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { await refresh() }
+                continue
+            }
+            // Never hold the manual refresh lock while waiting for a remote
+            // change. A write on this device can wake its own subscription.
+            do {
+                let state = try await service.waitForHousehold(after: base.revision)
+                try Task.checkCancellation()
+                if !isSaving && !isReporting && !needsPairing && syncMessage == nil,
+                   state.revision > (confirmed?.revision ?? 0) {
+                    accept(state)
+                }
+                // Avoid a busy loop when using a server that ignores Prefer.
+                if state.revision == base.revision { try await Task.sleep(for: .milliseconds(200)) }
+            } catch {
+                if Task.isCancelled { return }
+                if !lockIfRevoked(error) && !isSaving && !isReporting { await refresh() }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    public func reportEmpty(productID: String, now: Date = .now) async {
+        guard homeReady, !isSaving, !isReporting, let purchaseID = inventory.stock[productID] else { return }
+        let event = DepletionReport(id: UUID(), productID: productID, purchaseID: purchaseID, reportedAt: now)
+        if demo {
+            var next = ledger
+            var state = inventory
+            state.reports.append(event)
+            state.stock.removeValue(forKey: productID)
+            if next.draft?.lines.contains(where: { $0.id == productID }) == false,
+               let source = ledger.history.first(where: { $0.id == purchaseID })?.lines.first(where: { $0.id == productID }) {
+                let item = ShoppingEntry(product: Product(id: productID, name: source.name), category: source.category)
+                next.draft?.lines.append(PurchaseLine(item))
+            }
+            next.demoInventory = state
+            _ = commit(next)
+        } else {
+            await sendReport(event, undo: false)
+        }
+    }
+
+    public func canUndo(_ report: DepletionReport) -> Bool {
+        inventory.canUndo(report) && ledger.draft?.lines.contains {
+            $0.id == report.productID && ($0.checked || $0.quantity != 1 || !$0.references.isEmpty)
+        } != true
+    }
+
+    public func undoEmpty(id: UUID, now: Date = .now) async {
+        guard homeReady, !isSaving, !isReporting, let index = inventory.reports.firstIndex(where: { $0.id == id })
+        else { return }
+        let report = inventory.reports[index]
+        guard canUndo(report) else { return }
+        if demo {
+            var next = ledger
+            var state = inventory
+            state.reports[index].undoneAt = now
+            state.stock[report.productID] = report.purchaseID
+            next.draft?.lines.removeAll { $0.id == report.productID }
+            next.demoInventory = state
+            _ = commit(next)
+        } else {
+            await sendReport(report, undo: true)
+        }
+    }
+
+    private func sendReport(_ report: DepletionReport, undo: Bool) async {
+        guard let service = remote as? any HouseholdAPI, let base = confirmed else { return }
+        isReporting = true
+        defer { isReporting = false; refreshIfNeeded() }
+        do {
+            if undo { accept(try await service.undoEmpty(id: report.id, revision: base.revision)) }
+            else { accept(try await service.reportEmpty(report, revision: base.revision)) }
+        } catch {
+            if lockIfRevoked(error) { return }
+            // A missing response is not a reason to issue another event.
+            do {
+                let current = try await service.fetchPurchases()
+                accept(current)
+                if current.inventory?.reports.contains(where: { $0.id == report.id && ($0.undoneAt != nil) == undo }) == true {
+                    return
+                }
+            } catch {
+                if lockIfRevoked(error) { return }
+                syncMessage = "No se pudo actualizar el hogar."
+            }
+            self.error = "No se confirmó el cambio. Revisa el estado del producto."
+        }
+    }
 
     private func sendChanges(to remote: any PurchaseSyncAPI) async {
         defer {
@@ -232,8 +361,12 @@ extension PurchaseLedger {
             } catch {
                 // A response may be lost after a commit. Retry only definite
                 // conflicts between independent records, never an uncertain write.
+                if lockIfRevoked(error) { return }
                 let conflict = (error as? CatalogError) == .http(409)
-                guard let actual = try? await remote.fetchPurchases() else {
+                let actual: PurchaseSnapshot
+                do { actual = try await remote.fetchPurchases() }
+                catch {
+                    if lockIfRevoked(error) { return }
                     ledger = base.ledger
                     syncMessage = "No se pudo confirmar la compra. Revisa la conexión y actualiza."
                     self.error = syncMessage
@@ -255,7 +388,7 @@ extension PurchaseLedger {
     }
 
     @discardableResult public func start(store name: String, entries: [ShoppingEntry], now: Date = .now) -> Bool {
-        guard ledger.draft == nil else { return false }
+        guard ledger.draft == nil, !entries.contains(where: { inventory.has($0.id) }) else { return false }
         return merge(store: name, entries: entries.filter { !$0.isBought }, scans: [:], now: now)
     }
 
@@ -333,6 +466,7 @@ extension PurchaseLedger {
 
     /// Save a new association and mark its line in the same atomic ledger write.
     @discardableResult public func scan(_ reference: ProductReference, entry: ShoppingEntry) -> Bool {
+        guard !inventory.has(entry.id) else { error = "Este producto ya está en casa."; return false }
         guard var draft = ledger.draft, entry.id == reference.productID, !entry.name.trimmed.isEmpty,
               reference.isValid, (1...99).contains(entry.quantity) else { return false }
         var next = ledger
@@ -364,6 +498,7 @@ extension PurchaseLedger {
     }
 
     public func add(_ product: Product, category: String) {
+        guard !inventory.has(product.id) else { return }
         guard var draft = ledger.draft, !draft.lines.contains(where: { $0.id == product.id }) else { return }
         draft.lines.append(PurchaseLine(ShoppingEntry(product: product, category: category)))
         saveDraft(draft)
@@ -391,12 +526,19 @@ extension PurchaseLedger {
 
     @discardableResult public func finish(receipt: PurchaseReceipt? = nil, now: Date = .now) -> Bool {
         guard let draft = ledger.draft else { return false }
+        if remote is any HouseholdAPI, isSaving || confirmed?.ledger.draft != draft { return false }
         let lines = draft.lines.filter(\.checked)
         guard !lines.isEmpty else { return false }
         var next = ledger
         let index = next.history.firstIndex { $0.finishedAt <= now } ?? next.history.count
         next.history.insert(CompletedPurchase(id: draft.id, store: draft.store, finishedAt: now, lines: lines, receipt: receipt), at: index)
         next.draft = nil
+        if demo {
+            var state = inventory
+            for line in lines { state.stock[line.id] = draft.id }
+            state.started = true
+            next.demoInventory = state
+        }
         return commit(next)
     }
 
@@ -410,7 +552,7 @@ extension PurchaseLedger {
         _ = commit(next)
     }
     private func commit(_ next: PurchaseLedger) -> Bool {
-        guard storageAvailable else { return false }
+        guard storageAvailable, !isReporting else { return false }
         if let remote {
             guard confirmed != nil, syncMessage == nil else {
                 error = "Actualiza las compras compartidas antes de hacer cambios."
@@ -423,7 +565,12 @@ extension PurchaseLedger {
             }
             return true
         }
-        do { try storage.save(next); ledger = next; return true }
+        do {
+            try storage.save(next)
+            ledger = next
+            if demo { inventory = next.demoInventory ?? HouseholdInventory() }
+            return true
+        }
         catch { self.error = "No pudimos guardar el cambio. Tu compra anterior sigue intacta."; return false }
     }
 }

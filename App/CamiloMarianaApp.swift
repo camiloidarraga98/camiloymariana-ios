@@ -5,6 +5,7 @@ import MercadoCore
     @State private var store: MercadoStore
     private let isDemo: Bool
     @State private var purchases: PurchaseStore
+    private let household: HouseholdLink
     @State private var reminders: CarullaReminders
     @UIApplicationDelegateAdaptor(CarullaAppDelegate.self) private var notificationDelegate
     init() {
@@ -24,11 +25,7 @@ import MercadoCore
             : LiveCatalogAPI(baseURL: localURL ?? LiveCatalogAPI.productionURL)
         let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("CamiloMariana", isDirectory: true)
-        let filename = demo ? "shopping-demo.json" : (localURL != nil ? "shopping-local.json" : "shopping.json")
-        let url = directory.appendingPathComponent(filename)
-        if demo && ProcessInfo.processInfo.arguments.contains("--uitesting") {
-            try? FileManager.default.removeItem(at: url)
-        }
+        // Never hydrate household state from the legacy shopping list.
         let purchaseFilename = demo ? "purchases-demo.json" : (localURL != nil ? "purchases-local.json" : "purchases.json")
         let purchaseURL = directory.appendingPathComponent(purchaseFilename)
         if demo && ProcessInfo.processInfo.arguments.contains("--uitesting") {
@@ -41,16 +38,23 @@ import MercadoCore
         }
         let scheduler: any CarullaReminderScheduling = (demo || localURL != nil) ? DemoCarullaScheduler() : SystemCarullaScheduler()
         _reminders = State(initialValue: CarullaReminders(storage: FileCarullaReminderPreferencesStorage(url: reminderURL), scheduler: scheduler))
+        let link = HouseholdLink(arguments: demo ? [] : arguments, useLocalCatalog: isDemo)
+        household = link
         let purchases = PurchaseStore(storage: FilePurchaseLedgerStorage(url: purchaseURL),
-                                      remote: api as? any PurchaseSyncAPI)
+                                      remote: demo ? nil : link.client, demo: demo)
         _purchases = State(initialValue: purchases)
-        _store = State(initialValue: MercadoStore(api: api, storage: FileListStorage(url: url),
-                                                  sharedList: api as? any ShoppingListAPI, purchases: purchases))
+        _store = State(initialValue: MercadoStore(api: api, storage: CatalogOnlyStorage()))
     }
     var body: some Scene {
         WindowGroup {
-            RootView(store: store, isDemo: isDemo, purchases: purchases, reminders: reminders)
+            RootView(store: store, isDemo: isDemo, purchases: purchases, household: household, reminders: reminders)
                 .preferredColorScheme(.light)
         }
     }
+}
+
+@MainActor private final class CatalogOnlyStorage: ListStorage {
+    func load() -> [ShoppingEntry] { [] }
+    func save(_ entries: [ShoppingEntry]) throws { throw CatalogError.invalidResponse }
+    func archiveImportedList() throws { throw CatalogError.invalidResponse }
 }

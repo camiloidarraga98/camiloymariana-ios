@@ -3,43 +3,12 @@ import Foundation
 public struct PurchaseSnapshot: Codable, Equatable, Sendable {
     public let revision: Int
     public let ledger: PurchaseLedger
+    public var inventory: HouseholdInventory? = nil
 }
 
 public protocol PurchaseSyncAPI: Sendable {
     func fetchPurchases() async throws -> PurchaseSnapshot
     func savePurchases(_ next: PurchaseLedger, replacing base: PurchaseSnapshot) async throws -> PurchaseSnapshot
-}
-
-extension LiveCatalogAPI: PurchaseSyncAPI {
-    public func fetchPurchases() async throws -> PurchaseSnapshot {
-        try await requestPurchases(body: nil)
-    }
-
-    public func savePurchases(_ next: PurchaseLedger, replacing base: PurchaseSnapshot) async throws -> PurchaseSnapshot {
-        // The server appends new receipts. It never replaces or deletes the history.
-        struct Change: Encodable { let revision: Int; let delta: PurchaseLedger }
-        let existing = Set(base.ledger.history.map(\.id))
-        var delta = next
-        delta.history.removeAll { existing.contains($0.id) }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .secondsSince1970
-        let data = try encoder.encode(Change(revision: base.revision, delta: delta))
-        let saved = try await requestPurchases(body: data)
-        guard saved.revision > base.revision else { throw CatalogError.invalidResponse }
-        return saved
-    }
-
-    private func requestPurchases(body: Data?) async throws -> PurchaseSnapshot {
-        let (data, response) = try await execute(path: ["api", "purchases"], method: body == nil ? "GET" : "PUT", body: body)
-        guard response.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("application/json") == true
-        else { throw CatalogError.notJSON }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .secondsSince1970
-        let snapshot = try decoder.decode(PurchaseSnapshot.self, from: data)
-        guard snapshot.revision >= 0 else { throw CatalogError.invalidResponse }
-        try snapshot.ledger.validate()
-        return snapshot
-    }
 }
 
 extension PurchaseLedger {

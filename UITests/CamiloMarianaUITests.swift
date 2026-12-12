@@ -7,6 +7,9 @@ import UIKit
         app.launchArguments = ["--demo", "--uitesting"] + extra
         app.launch()
         XCTAssertTrue(app.staticTexts["demo-label"].waitForExistence(timeout: 10))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"),
+                                            object: app.buttons["market-purchase"])
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         return app
     }
     private func tapTab(_ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
@@ -58,49 +61,65 @@ import UIKit
         XCTAssertGreaterThan(background, ink, "Falta el fondo oscuro en \(title)", file: file, line: line)
     }
 
-    func testEmptyListAndCartActionsHaveVisibleText() {
-        let app = launch()
-        tapTab("Mi lista", in: app)
-        let browse = app.buttons["list-browse"]
-        assertLegibleAction(browse, "Ir al catálogo")
-        browse.tap()
-        openCategory("0:0", in: app)
-        app.buttons["product-arandanos"].tap()
-        tapTab("Compras", in: app)
-        app.buttons["purchase-new"].tap()
-        app.buttons["purchase-start"].tap()
-        XCTAssertTrue(app.buttons["purchase-finish"].waitForExistence(timeout: 10))
-        assertLegibleAction(app.buttons["purchase-import"], "Importar de Mi lista")
-        app.buttons["purchase-import"].tap()
-        XCTAssertTrue(app.buttons["import-confirm"].waitForExistence(timeout: 10))
+    private func selectStore(_ store: String, in app: XCUIApplication) {
+        let start = app.buttons["purchase-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        XCTAssertFalse(start.isEnabled)
+        app.buttons[store].tap()
+        XCTAssertTrue(start.isEnabled)
+        start.tap()
+        XCTAssertTrue(app.buttons["purchase-finish"].waitForExistence(timeout: 8))
     }
-    func testCardAndRowLayoutsShowTheSameSelection() {
-        let app = launch()
-        openCategory("0:0", in: app)
-        app.buttons["product-arandanos"].tap()
-        app.buttons["browse-categories"].tap()
-        let fruit = app.buttons["category-0:0"]
-        XCTAssertTrue(fruit.waitForExistence(timeout: 5))
-        XCTAssertEqual(fruit.value as? String, "4 productos, 1 en la lista")
-        app.buttons["catalog-layout"].tap()
-        let berries = app.buttons["product-arandanos"]
-        XCTAssertTrue(berries.waitForExistence(timeout: 5))
-        XCTAssertTrue(berries.label.contains("retirar de mi lista"))
-        app.buttons["catalog-basket"].tap()
-        XCTAssertTrue(app.buttons["shopping-arandanos"].waitForExistence(timeout: 5))
+
+    private func showStock(in app: XCUIApplication) {
+        let sections = app.segmentedControls["market-sections"]
+        XCTAssertTrue(sections.waitForExistence(timeout: 8))
+        if !sections.isHittable { app.swipeDown() }
+        sections.buttons.element(boundBy: 1).tap()
     }
-    func testCatalogListBoughtAndUndo() async {
+
+    func testMarketAndCartActionsHaveVisibleText() {
         let app = launch()
-        openCategory("0:0", in: app)
-        app.buttons["product-arandanos"].tap()
-        tapTab("Mi lista", in: app)
-        let row = app.buttons["shopping-arandanos"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let start = app.buttons["market-purchase"]
+        assertLegibleAction(start, "Nueva compra")
+        start.tap()
+        selectStore("PriceSmart", in: app)
+        let row = app.buttons["purchase-check-arandanos"]
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        if !row.isHittable { app.swipeUp() }
         row.tap()
-        XCTAssertTrue(app.staticTexts["1 comprado"].waitForExistence(timeout: 10))
-        app.buttons["undo"].tap()
-        XCTAssertTrue(app.staticTexts["1 pendiente"].waitForExistence(timeout: 10))
+        assertLegibleAction(app.buttons["purchase-finish"], "Finalizar")
     }
+
+    func testSelectedStaysPendingUntilCheckoutThenEmptyAndUndo() {
+        let app = launch()
+        openCategory("0:0", in: app)
+        let product = app.buttons["product-arandanos"]
+        product.tap()
+        selectStore("PriceSmart", in: app)
+        tapTab("Mercado", in: app)
+        XCTAssertTrue(product.waitForExistence(timeout: 8))
+        XCTAssertEqual(product.value as? String, "En el carrito")
+        tapTab("Compras", in: app)
+        app.buttons["purchase-finish"].tap()
+        savePurchase(in: app, store: "PriceSmart")
+        tapTab("Mercado", in: app)
+        XCTAssertFalse(product.exists)
+        showStock(in: app)
+        openCategory("0:0", in: app)
+        XCTAssertTrue(product.waitForExistence(timeout: 8))
+        XCTAssertEqual(product.value as? String, "En casa. Se acabó")
+        product.tap()
+        let undo = app.buttons["undo-empty"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 8))
+        if !undo.isHittable { app.swipeDown() }
+        undo.tap()
+        openCategory("0:0", in: app)
+        XCTAssertTrue(product.waitForExistence(timeout: 8))
+        XCTAssertEqual(product.value as? String, "En casa. Se acabó")
+        XCTAssertFalse(undo.exists)
+    }
+
     func testDuoCatalogUsesTwoColumnsInRegularWidth() {
         let app = launch(extra: ["--catalog-regular"])
         openCategory("0:0", in: app)
@@ -111,8 +130,7 @@ import UIKit
         XCTAssertGreaterThan(second.frame.minX, first.frame.minX + 40)
         XCTAssertEqual(first.frame.midY, second.frame.midY, accuracy: 4)
         first.tap()
-        tapTab("Mi lista", in: app)
-        XCTAssertTrue(app.buttons["shopping-arandanos"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["purchase-start"].waitForExistence(timeout: 8))
     }
     func testDuoCatalogRetainsRowsInCompactAndAccessibilityWidths() {
         for arguments in [["--catalog-compact"], ["--catalog-regular", "--catalog-accessibility-text"]] {
@@ -151,7 +169,7 @@ import UIKit
         let ready = expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: search)
         await fulfillment(of: [ready], timeout: 10)
         search.tap(); search.typeText("Pera de prueba")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pera de prueba, añadir")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pera de prueba")).firstMatch.waitForExistence(timeout: 10))
         search.buttons.firstMatch.tap()
         search.typeText("arandanos")
         app.buttons["menu-arandanos"].tap()
@@ -179,42 +197,35 @@ import UIKit
                       "La compra guardada no muestra \(store). \(record.debugDescription)", file: file, line: line)
     }
 
-    func testImportOnlyBoughtItemsAndChoosePurchaseTime() {
+    func testPartialPriceSmartThenCarullaAndChoosePurchaseTime() {
         let app = launch()
         openCategory("0:0", in: app)
         app.buttons["product-arandanos"].tap()
-        app.buttons["product-manzanas"].tap()
-        tapTab("Mi lista", in: app)
-        app.buttons["shopping-arandanos"].tap()
-        app.buttons["list-import"].tap()
-        let bought = app.buttons["import-item-arandanos"]
-        XCTAssertTrue(bought.waitForExistence(timeout: 5))
-        XCTAssertTrue(bought.isSelected)
-        XCTAssertFalse(app.buttons["import-item-manzanas"].isSelected)
-        app.buttons["import-store"].tap()
-        app.buttons["Carulla"].tap()
-        app.buttons["import-confirm"].tap()
-        XCTAssertTrue(app.staticTexts["Carulla"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["purchase-check-arandanos"].value as? String, "Marcado")
-        XCTAssertFalse(app.buttons["purchase-check-manzanas"].exists)
+        selectStore("PriceSmart", in: app)
         app.buttons["purchase-finish"].tap()
         app.buttons["purchase-custom-date"].tap()
         XCTAssertTrue(app.staticTexts["purchase-date-summary"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.datePickers.firstMatch.exists ||
                       app.descendants(matching: .any).matching(identifier: "purchase-date").firstMatch.exists,
                       "No se mostró el selector de fecha. \(app.debugDescription)")
-        savePurchase(in: app, store: "Carulla")
-        tapTab("Mi lista", in: app)
-        XCTAssertTrue(app.staticTexts["1 comprado"].exists)
-        XCTAssertTrue(app.staticTexts["1 pendiente"].exists)
+        savePurchase(in: app, store: "PriceSmart")
+        tapTab("Mercado", in: app)
+        let start = app.buttons["market-purchase"]
+        if !start.isHittable { app.swipeDown() }
+        start.tap()
+        selectStore("Carulla", in: app)
+        let apples = app.buttons["purchase-check-manzanas"]
+        XCTAssertTrue(apples.waitForExistence(timeout: 8))
+        XCTAssertEqual(apples.value as? String, "Sin marcar")
+        XCTAssertFalse(app.buttons["purchase-check-arandanos"].exists)
+        XCTAssertFalse(app.buttons["purchase-finish"].isEnabled)
     }
 
     func testAssociateBarcodeThenRecognizeItInCart() {
         let app = launch()
-        openCategory("0:2", in: app)
-        app.buttons["product-leche"].tap()
-        tapTab("Mi lista", in: app)
-        app.buttons["list-scan"].tap()
+        app.buttons["market-purchase"].tap()
+        selectStore("Carulla", in: app)
+        app.buttons["purchase-scan"].tap()
         func enterCode() {
             let number = app.textFields["barcode-number"]
             XCTAssertTrue(number.waitForExistence(timeout: 5))
@@ -223,33 +234,34 @@ import UIKit
             app.buttons["barcode-search"].tap()
         }
         enterCode()
+        let search = app.textFields["barcode-product-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("leche")
         app.buttons["barcode-product-leche"].tap()
         app.textFields["barcode-brand"].tap()
         app.textFields["barcode-brand"].typeText("Marca A")
         app.buttons["barcode-associate"].tap()
         XCTAssertTrue(app.staticTexts["barcode-done"].waitForExistence(timeout: 5))
         app.buttons["barcode-close"].tap()
-        XCTAssertTrue(app.staticTexts["1 comprado"].waitForExistence(timeout: 5))
-        tapTab("Compras", in: app)
-        app.buttons["purchase-new"].tap()
-        app.buttons["purchase-start"].tap()
+        XCTAssertTrue(app.buttons["purchase-finish"].isEnabled)
         app.buttons["purchase-scan"].tap()
         enterCode()
         XCTAssertTrue(app.staticTexts["barcode-done"].waitForExistence(timeout: 5))
         app.buttons["barcode-close"].tap()
-        XCTAssertTrue(app.buttons["purchase-check-leche"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["purchase-check-leche"].value as? String, "Marcado")
         XCTAssertTrue(app.buttons["purchase-finish"].isEnabled)
+        app.buttons["purchase-finish"].tap()
+        savePurchase(in: app, store: "Carulla")
+        tapTab("Mercado", in: app)
+        showStock(in: app)
+        openCategory("0:2", in: app)
+        XCTAssertTrue(app.buttons["product-leche"].waitForExistence(timeout: 5))
     }
 
-    func testPurchaseResumesThenSavesAndLeavesListUntouched() {
+    func testPurchaseResumesThenSavesAndKeepsStock() {
         let app = launch()
-        openCategory("0:0", in: app)
-        app.buttons["product-arandanos"].tap()
-        tapTab("Compras", in: app)
-        app.buttons["purchase-new"].tap()
-        app.buttons["purchase-start"].tap()
-        XCTAssertTrue(app.staticTexts["Costco"].waitForExistence(timeout: 10))
+        app.buttons["market-purchase"].tap()
+        selectStore("Costco", in: app)
         let row = app.buttons["purchase-check-arandanos"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         if !row.isHittable || row.frame.maxY > app.buttons["purchase-finish"].frame.minY { app.swipeUp() }
@@ -268,11 +280,14 @@ import UIKit
         XCTAssertTrue(app.buttons["purchase-finish"].isEnabled)
         app.buttons["purchase-finish"].tap()
         savePurchase(in: app, store: "Costco")
-        app.buttons["purchase-stats"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["purchase-frequency-arandanos"].firstMatch.waitForExistence(timeout: 10))
-        tapTab("Mi lista", in: app)
-        XCTAssertTrue(app.staticTexts["1 pendiente"].waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        showStock(in: app)
+        openCategory("0:0", in: app)
+        XCTAssertTrue(app.buttons["product-arandanos"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["product-manzanas"].exists)
     }
+
     func testCarullaRemindersAreOptionalAndIndependent() {
         let app = launch()
         tapTab("Compras", in: app)

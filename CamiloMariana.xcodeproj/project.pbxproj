@@ -16,7 +16,7 @@ DEBF13C5D4F6D7E11CE23DB6 = {isa = PBXFileReference; lastKnownFileType = sourceco
 0E1162EB4CB109EF188FE735 = {isa = PBXBuildFile; fileRef = 425F60124A707B9C330F6262;};
 5A7B4E80982F492608A72449 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RootView.swift"; sourceTree = "<group>";};
 95220384773AAE5B229AA82A = {isa = PBXBuildFile; fileRef = 5A7B4E80982F492608A72449;};
-AC2EBEFFBC3CD78267A6E88B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ShoppingListView.swift"; sourceTree = "<group>";};
+AC2EBEFFBC3CD78267A6E88B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "HouseholdView.swift"; sourceTree = "<group>";};
 AD8F60B21B701DC23EEFDD6C = {isa = PBXBuildFile; fileRef = AC2EBEFFBC3CD78267A6E88B;};
 9878CF5A93018208795DC38A = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Theme.swift"; sourceTree = "<group>";};
 2AC22BF20FA2818462FFC0C5 = {isa = PBXBuildFile; fileRef = 9878CF5A93018208795DC38A;};

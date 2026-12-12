@@ -3,8 +3,18 @@ import MercadoCore
 
 @MainActor struct CatalogView: View {
     @Bindable var store: MercadoStore
+    let purchases: PurchaseStore
+    let link: HouseholdLink
     let isDemo: Bool
-    let showList: () -> Void
+    let showPurchases: () -> Void
+    @State private var starting = false
+    @State private var openedCart = false
+    @State private var firstSelection: String?
+    @State private var atHome = false
+    @State private var dismissedReport: UUID?
+    private var selected: Set<String> {
+        Set(purchases.ledger.draft?.lines.filter(\.checked).map(\.id) ?? [])
+    }
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var search = ""
@@ -13,7 +23,10 @@ import MercadoCore
     @State private var showingRows = false
     @State private var addRequest: AddRequest?
     private var searching: Bool { !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var filtered: Catalog { store.catalog.filtered(query: search, aisle: selectedAisle) }
+    private var filtered: Catalog {
+        let catalog = store.catalog.filtered(query: search, aisle: selectedAisle)
+        return purchases.homeReady ? purchases.inventory.filtered(catalog, atHome: atHome) : catalog
+    }
     private var canAdd: Bool {
         store.hasLoaded && !store.catalog.categories.isEmpty && !store.isMutating && !store.isLoading
     }
@@ -45,11 +58,12 @@ import MercadoCore
                 }
             }
             .onChange(of: search) { _, _ in proxy.scrollTo("catalog-controls", anchor: .top) }
-            .refreshable { await store.refresh() }
+            .refreshable { await purchases.refresh(); await store.refresh() }
         }
         .background(Palette.ivory)
         .foregroundStyle(Palette.night)
-        .navigationTitle("Catálogo")
+        .safeAreaInset(edge: .bottom) { depletionNotice }
+        .navigationTitle("Mercado")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: "Buscar producto, p. ej. limón")
@@ -72,27 +86,78 @@ import MercadoCore
         .sheet(item: $addRequest) { request in
             AddProductView(store: store, initialCategory: request.categoryKey, isDemo: isDemo)
         }
+        .sheet(isPresented: $starting, onDismiss: {
+            if openedCart { openedCart = false; showPurchases() }
+        }) {
+            NewPurchaseSheet(purchases: purchases, entries: purchases.inventory.shoppingEntries(in: store.catalog),
+                             firstSelection: firstSelection) { openedCart = true }
+        }
+        .alert("Revisa el hogar", isPresented: Binding(get: { !starting && purchases.error != nil },
+            set: { if !$0 { purchases.error = nil } })) {
+            Button("Entendido") { purchases.error = nil }
+        } message: { Text(purchases.error ?? "") }
+        .onChange(of: atHome) { _, _ in selectedKey = nil }
+        .onChange(of: filtered.categories.map(\.key)) { _, keys in
+            if let selectedKey, !keys.contains(selectedKey) { self.selectedKey = nil }
+        }
     }
 
-    private var statusBar: some View {
-        HStack(spacing: 6) {
-            if isDemo {
-                Text("Modo demo").font(.caption.weight(.medium))
-                    .accessibilityIdentifier("demo-label")
+    private func newPurchase(_ id: String? = nil) {
+        firstSelection = id
+        starting = true
+    }
+
+    @ViewBuilder private var statusBar: some View {
+        if isDemo {
+            Text("Modo demo").font(.caption.weight(.medium)).accessibilityIdentifier("demo-label")
+        }
+        if !purchases.homeReady {
+            HomeAccessView(link: link, purchases: purchases)
+        } else {
+            let total = store.catalog.products.count
+            let stocked = store.catalog.products.filter { purchases.inventory.has($0.id) }.count
+            Picker("Estado en casa", selection: $atHome) {
+                Text("Pendientes · \(total - stocked)").tag(false)
+                Text("En casa · \(stocked)").tag(true)
+            }.pickerStyle(.segmented).accessibilityIdentifier("market-sections")
+            if purchases.usesServer && !purchases.inventory.started && purchases.inventory.seedID == nil {
+                Label("Sin compra inicial verificada de PriceSmart.", systemImage: "info.circle")
+                    .font(.footnote).foregroundStyle(Palette.muted)
             }
-            if store.usesSharedList {
-                MarketConnection(store: store)
+            Button {
+                if purchases.ledger.draft == nil { newPurchase() } else { showPurchases() }
+            } label: {
+                if let draft = purchases.ledger.draft {
+                    Label("\(draft.store) · \(draft.lines.filter(\.checked).count) marcados", systemImage: "cart")
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Label("Nueva compra", systemImage: "cart.badge.plus").frame(maxWidth: .infinity)
+                }
             }
-            Spacer(minLength: 0)
-            Button(action: showList) {
-                Label("\(store.entries.count) en lista", systemImage: "basket")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(Palette.porcelain, in: Capsule())
-                    .frame(minHeight: 44)
+            .buttonStyle(MarketActionStyle())
+            .disabled(!store.hasLoaded || purchases.isSaving || purchases.isReporting)
+            .accessibilityIdentifier("market-purchase")
+        }
+    }
+
+    @ViewBuilder private var depletionNotice: some View {
+        if purchases.homeReady, let last = purchases.inventory.reports.last,
+           last.id != dismissedReport, purchases.canUndo(last) {
+            HStack(spacing: 10) {
+                let name = store.catalog.products.first { $0.id == last.productID }?.name ?? last.productID
+                Text("Se acabó · \(name)").font(.subheadline)
+                Spacer(minLength: 4)
+                Button("Deshacer") { Task { await purchases.undoEmpty(id: last.id) } }
+                    .font(.subheadline.bold()).frame(minHeight: 44)
+                    .accessibilityIdentifier("undo-empty")
+                    .disabled(purchases.isSaving || purchases.isReporting)
+                Button { dismissedReport = last.id } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }.accessibilityLabel("Cerrar aviso de agotamiento")
             }
-            .accessibilityLabel("Ver mi lista, \(store.pendingCount) pendientes")
-            .accessibilityIdentifier("catalog-basket")
+            .padding(.leading, 16).foregroundStyle(.white).tint(.white)
+            .background(Palette.night, in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 16).padding(.bottom, 8)
         }
     }
 
@@ -157,7 +222,11 @@ import MercadoCore
                 Button("Reintentar") { Task { await store.refresh() } }
             }
         } else if filtered.aisles.isEmpty {
-            ContentUnavailableView.search(text: search)
+            if searching { ContentUnavailableView.search(text: search) }
+            else {
+                ContentUnavailableView(atHome ? "Nada en casa en esta sección" : "Sin pendientes en esta sección",
+                                       systemImage: atHome ? "house" : "checkmark.circle")
+            }
         } else {
             ForEach(filtered.aisles) { aisle in
                 if selectedKey == nil && !searching && !showingRows {
@@ -185,7 +254,7 @@ import MercadoCore
             }
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(aisle.categories) { category in
-                    let selected = category.items.filter { store.contains($0.id) }.count
+                    let selected = category.items.filter { self.selected.contains($0.id) }.count
                     Button { selectedKey = category.key } label: {
                         CategoryTile(category: category, color: color, selected: selected)
                     }
@@ -193,7 +262,7 @@ import MercadoCore
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("category-\(category.key)")
                     .accessibilityLabel(category.label)
-                    .accessibilityValue("\(productCount(category.items.count)), \(selected) en la lista")
+                    .accessibilityValue("\(productCount(category.items.count)), \(selected) en el carrito")
                 }
             }
         }.padding(.bottom, 6)
@@ -247,10 +316,11 @@ import MercadoCore
     }
 
     private func productCell(_ product: Product, category: MercadoCore.Category, color: Color) -> some View {
-        CatalogRow(product: product, category: category, color: color, store: store)
+        CatalogRow(product: product, category: category, color: color, store: store,
+                   purchases: purchases, startBuying: { newPurchase(product.id) }, selected: selected.contains(product.id))
             .padding(.leading, 12).padding(.trailing, 3).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(store.contains(product.id) ? color.opacity(0.08) : .clear)
+            .background(selected.contains(product.id) ? color.opacity(0.08) : .clear)
     }
 }
 
@@ -311,23 +381,45 @@ private struct AddRequest: Identifiable {
     let category: MercadoCore.Category
     let color: Color
     @Bindable var store: MercadoStore
+    let purchases: PurchaseStore
+    let startBuying: () -> Void
+    let selected: Bool
     var body: some View {
+        let atHome = purchases.inventory.has(product.id)
         HStack(spacing: 4) {
-            Button { store.toggleProduct(product, category: category.label) } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: store.contains(product.id) ? "checkmark.circle.fill" : "plus.circle")
-                        .font(.title2).foregroundStyle(color)
+            Button {
+                if atHome {
+                    Task { await purchases.reportEmpty(productID: product.id) }
+                } else if purchases.ledger.draft == nil {
+                    startBuying()
+                } else {
+                    purchases.add(product, category: category.label)
+                    purchases.toggleChecked(id: product.id)
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    if purchases.homeReady {
+                        Image(systemName: atHome ? "house.fill" : selected ? "checkmark.circle.fill" : "circle")
+                            .font(.title3).foregroundStyle(atHome ? Palette.olive : color)
+                    }
                     VStack(alignment: .leading, spacing: 4) {
                         Text(product.name).fixedSize(horizontal: false, vertical: true).foregroundStyle(Palette.night)
-                        if let note = product.note { Text(note).font(.caption).fixedSize(horizontal: false, vertical: true).foregroundStyle(Palette.muted) }
+                        if let note = product.note { Text(note).font(.caption).foregroundStyle(Palette.muted) }
+                        if selected { Text("En el carrito").font(.caption.bold()).foregroundStyle(color) }
                     }
                     Spacer(minLength: 0)
-                }.frame(minHeight: 44).contentShape(Rectangle())
+                    if atHome {
+                        Text("Se acabó").font(.subheadline.bold()).foregroundStyle(Palette.terracotta)
+                            .padding(8).background(Palette.terracotta.opacity(0.09), in: Capsule())
+                    }
+                }
+                .frame(minHeight: 48).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(product.name), \(store.contains(product.id) ? "retirar de mi lista" : "añadir a mi lista")")
+            .accessibilityLabel(product.name)
+            .accessibilityValue(atHome ? "En casa. Se acabó" : selected ? "En el carrito" : "Pendiente")
             .accessibilityIdentifier("product-\(product.id)")
-            .disabled(store.isMutating || !store.listIsReady)
+            .disabled(!purchases.homeReady || purchases.isReporting || purchases.isSaving)
             Menu {
                 Button(role: .destructive) {
                     Task { await store.hideProduct(product) }
