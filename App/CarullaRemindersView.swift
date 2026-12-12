@@ -59,7 +59,18 @@ final class CarullaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificat
         UNUserNotificationCenter.current().delegate = self
         return true
     }
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        Task { @MainActor in await MarketNotifications.shared.registered(token) }
+    }
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Task { @MainActor in MarketNotifications.shared.failed() }
+    }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        if notification.request.trigger is UNPushNotificationTrigger,
+           notification.request.content.userInfo["marketNotice"] as? Bool == true {
+            let subscribed = await MainActor.run { MarketNotifications.shared.enabled }
+            return subscribed ? [.banner, .list, .sound] : []
+        }
         guard CarullaReminderDay.allCases.contains(where: { $0.notificationID == notification.request.identifier }) else { return [] }
         return [.banner, .list, .sound]
     }

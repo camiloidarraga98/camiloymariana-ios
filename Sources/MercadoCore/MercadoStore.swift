@@ -62,12 +62,42 @@ import Observation
 
     // Refresh the generic catalog on its own schedule. No household actions,
     // IDs, device credentials or subscriptions enter the public list channel.
-    public func followCatalogOnly() async {
+    public func followCatalogOnly(settings: MarketSettings? = nil) async {
         guard sharedList == nil else { return }
+        await settings?.refresh()
+        let recovery = Task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) }
+                catch { return }
+                await settings?.refresh()
+                await refreshInBackground()
+            }
+        }
+        defer { recovery.cancel() }
+        guard let source = api as? any MarketEventSource else {
+            await withTaskCancellationHandler {
+                await recovery.value
+            } onCancel: { recovery.cancel() }
+            return
+        }
+        var delay = 1
         while !Task.isCancelled {
-            do { try await Task.sleep(for: .seconds(30)) }
+            do {
+                try await source.listen { event in
+                    switch event {
+                    case .ready, .catalog:
+                        delay = 1
+                        Task {
+                            await settings?.refresh()
+                            await self.refreshInBackground()
+                        }
+                    default: break
+                    }
+                }
+            } catch { if Task.isCancelled { return } }
+            do { try await Task.sleep(for: .seconds(delay)) }
             catch { return }
-            await refreshInBackground()
+            delay = min(delay * 2, 20)
         }
     }
 

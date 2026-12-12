@@ -126,6 +126,8 @@ extension PurchaseLedger {
 }
 @MainActor @Observable public final class PurchaseStore {
     public static let suggestedStores = ["PriceSmart", "Carulla", "Éxito", "Costco"]
+    public let settings = MarketSettings()
+    public var visibleHistory: [CompletedPurchase] { ledger.history.filter { !settings.trash.contains($0.id) } }
     public private(set) var inventory = HouseholdInventory()
     public private(set) var isReporting = false
     public var homeReady: Bool { storageAvailable && syncMessage == nil }
@@ -385,7 +387,7 @@ extension PurchaseLedger {
                        scans: [String: [ProductReference]], now: Date) -> Bool {
         guard (1...60).contains(name.trimmed.count) else { return false }
         let cleaned = name.trimmed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let candidates = Self.suggestedStores + ledger.history.map(\.store)
+        let candidates = settings.stores + visibleHistory.map(\.store)
         let store = candidates.first { $0.searchKey == cleaned.searchKey } ?? cleaned
         var next = ledger
         var draft = ledger.draft ?? PurchaseDraft(id: UUID(), store: store, startedAt: now, lines: [])

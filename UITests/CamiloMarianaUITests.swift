@@ -291,6 +291,7 @@ import UIKit
     func testCarullaRemindersAreOptionalAndIndependent() {
         let app = launch()
         tapTab("Compras", in: app)
+        app.buttons["market-settings"].tap()
         app.buttons["carulla-reminders"].tap()
         let fruits = app.buttons["carulla-toggle-tuesday"]
         let meats = app.buttons["carulla-toggle-wednesday"]

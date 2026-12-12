@@ -12,7 +12,7 @@ enum AppTab: Hashable { case catalog, purchases }
     @State private var tab = AppTab.catalog
     @Environment(\.scenePhase) private var phase
     @ViewBuilder private var catalogView: some View {
-        let view = CatalogView(store: store, purchases: purchases, link: household, isDemo: isDemo) {
+        let view = CatalogView(store: store, purchases: purchases, reminders: reminders, link: household, isDemo: isDemo) {
             tab = .purchases
         }
         #if DEBUG
@@ -42,7 +42,8 @@ enum AppTab: Hashable { case catalog, purchases }
             .tabItem { Label("Mercado", systemImage: "square.grid.2x2") }
             .tag(AppTab.catalog)
             NavigationStack {
-                PurchasesView(purchases: purchases, market: store, reminders: reminders, householdOrigin: household.origin)
+                PurchasesView(purchases: purchases, market: store, reminders: reminders,
+                              isDemo: isDemo, householdOrigin: isDemo ? household.origin : LiveCatalogAPI.productionURL)
             }
             .tabItem { Label("Compras", systemImage: "cart") }
             .tag(AppTab.purchases)
@@ -51,11 +52,14 @@ enum AppTab: Hashable { case catalog, purchases }
         .privacySensitive()
         .task { if !store.hasLoaded { await store.refresh() } }
         .task(id: phase) {
-            if phase == .active && !isDemo { await store.followCatalogOnly() }
+            if phase == .active && !isDemo { await store.followCatalogOnly(settings: purchases.settings) }
         }
         .task(id: phase) {
             guard phase == .active else { return }
             await purchases.followHousehold()
+        }
+        .task(id: phase) {
+            if phase == .active && !isDemo { await MarketNotifications.shared.resume() }
         }
         .task { await reminders.refresh() }
         .onChange(of: phase) { _, newPhase in

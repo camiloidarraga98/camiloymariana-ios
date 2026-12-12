@@ -65,7 +65,7 @@ import MercadoCore
             } header: { Text("Se acabó") }
             Section {
                 ForEach(catalog.products) { product in
-                    let intervals = ProductIntervals(productID: product.id, history: purchases.ledger.history,
+                    let intervals = ProductIntervals(productID: product.id, history: purchases.visibleHistory,
                                                      reports: purchases.inventory.reports)
                     if !intervals.betweenPurchases.isEmpty || !intervals.untilReportedEmpty.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {

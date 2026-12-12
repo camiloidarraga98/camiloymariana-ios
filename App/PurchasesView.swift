@@ -5,6 +5,7 @@ import MercadoCore
     @Bindable var purchases: PurchaseStore
     @Bindable var market: MercadoStore
     let reminders: CarullaReminders
+    let isDemo: Bool
     let householdOrigin: URL?
     @State private var sheet: ActionSheet?
     @State private var dismissDraft = false
@@ -30,7 +31,7 @@ import MercadoCore
                         Label("Demostración", systemImage: "iphone")
                     }
                     Spacer()
-                    Text(purchases.ledger.history.count == 1 ? "1 registro" : "\(purchases.ledger.history.count) registros")
+                    Text(purchases.visibleHistory.count == 1 ? "1 registro" : "\(purchases.visibleHistory.count) registros")
                 }
                 .font(.caption).foregroundStyle(Palette.muted)
                 if purchases.usesServer {
@@ -98,9 +99,9 @@ import MercadoCore
                         HouseholdReports(purchases: purchases, catalog: market.catalog)
                     } label: { Label("Consumo del hogar", systemImage: "clock.arrow.circlepath") }
                     .accessibilityIdentifier("purchase-intervals")
-                    if !purchases.ledger.history.isEmpty {
+                    if !purchases.visibleHistory.isEmpty {
                         NavigationLink {
-                            PurchaseStatisticsView(history: purchases.ledger.history)
+                            PurchaseStatisticsView(history: purchases.visibleHistory)
                         } label: {
                             Label("Estadísticas de compras", systemImage: "chart.bar")
                         }
@@ -109,9 +110,9 @@ import MercadoCore
                 }.listRowBackground(Palette.porcelain)
             }
 
-            if purchases.storageAvailable && !purchases.ledger.history.isEmpty {
+            if purchases.storageAvailable && !purchases.visibleHistory.isEmpty {
                 Section("Historial") {
-                    ForEach(purchases.ledger.history) { purchase in
+                    ForEach(purchases.visibleHistory) { purchase in
                         NavigationLink { PurchaseDetail(purchase: purchase) } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "basket")
@@ -157,11 +158,7 @@ import MercadoCore
         .toolbar {
             ToolbarItem(placement: .principal) { MarketWordmark() }
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink {
-                    CarullaRemindersView(reminders: reminders)
-                } label: { Image(systemName: "bell") }
-                .accessibilityLabel("Avisos de Carulla")
-                .accessibilityIdentifier("carulla-reminders")
+                MarketSettingsLink(purchases: purchases, reminders: reminders, isDemo: isDemo)
             }
         }
         .sheet(item: $sheet) { action in
@@ -316,9 +313,12 @@ import MercadoCore
                 Section("¿Dónde vas a comprar?") {
                     Picker("Tienda", selection: $store) {
                         Text("Elige una tienda").tag("—")
-                        ForEach(PurchaseStore.suggestedStores, id: \.self) { Text($0).tag($0) }
+                        ForEach(purchases.settings.stores, id: \.self) { Text($0).tag($0) }
                         Text("Otra tienda").tag(other)
                     }.pickerStyle(.inline)
+                    .onChange(of: purchases.settings.stores) { _, stores in
+                        if store != other && !stores.contains(store) { store = "—" }
+                    }
                     if store == other {
                         TextField("Nombre de la tienda", text: $custom)
                             .textInputAutocapitalization(.words)

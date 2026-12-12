@@ -13,7 +13,18 @@ Para trabajar con la web desde Codex Cloud, selecciona este repositorio y usa `w
 
 MVP privado nativo en SwiftUI para iPhone (iOS 17 o posterior). Abre **CamiloMariana.xcodeproj**, no Package.swift, para ejecutar la app. El paquete Swift contiene el núcleo y sus pruebas; por sí solo no es una app de iPhone.
 
-Incluye Catálogo / Mi lista, buscador visible al entrar, pasillos Alimentos / Hogar, lista de productos compartida, cantidades, comprados, edición por categoría mediante Añadir, menú discreto ··· → Quitar del catálogo y Deshacer. Usa azul noche `#1c293c`, marfil `#f6f4ef`, latón `#b39a68`, oliva `#5b6a41` y terracota `#9b533d`, con títulos de estilo clásico y controles nativos accesibles.
+La app tiene dos pestañas, **Mercado** y **Compras**. El engranaje de **Configuración** está en ambas. El sitio publicado se mantiene en la rama de Cloudflare.
+
+### Configuración compartida y avisos
+
+- **Tiendas** permite añadir, renombrar o quitar opciones para Nueva compra. «Otra tienda» sigue disponible. El nombre de los carritos iniciados y las compras guardadas se conserva.
+- **Historial de compras** permite borrar una compra confirmada y recuperarla de la papelera. Se excluye de las estadísticas. El registro sigue en la API de Mercado y los clientes antiguos pueden verlo. Así siguen funcionando las relaciones con En casa, Se acabó y Deshacer.
+- **Avisos de Mercado** permite suscribirse en este iPhone y abrir el panel de envío de la web. Cualquier visitante puede enviar un mensaje a los suscriptores. El usuario decide si quiere recibirlos. Los avisos locales de Carulla se gestionan por separado.
+- Las opciones y la papelera se consultan en /api/configuracion del dominio público. Un aviso de cambio por WebSocket solicita una nueva lectura. Las escrituras usan la revisión vigente y rechazan ediciones simultáneas incompatibles. Los dispositivos no crean perfiles de compra.
+
+Para una beta con avisos se debe habilitar Push Notifications en el identificador de Mercado, incluir el permiso de APNs de producción en el perfil firmado y configurar los secretos de APNs en el Worker de la web. El registro y la baja usan /api/avisos/registro. En el dispositivo solo se guarda la preferencia y una clave de instalación aleatoria, en un archivo protegido excluido de copias de seguridad. La beta 7 y los simuladores no registran dispositivos para estos avisos. No guardes claves de Apple ni tokens de dispositivo en GitHub.
+
+Para verificar en un iPhone físico, instala la nueva compilación interna, activa los avisos en Configuración y comprueba que indique que el iPhone está suscrito. Una notificación real desde el panel llega a todos los suscriptores y exige autorización de envío. Verifica también la baja y que se mantengan los recordatorios de Carulla.
 
 ## Preparación de TestFlight · 9 de diciembre
 

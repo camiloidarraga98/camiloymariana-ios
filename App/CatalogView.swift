@@ -4,6 +4,7 @@ import MercadoCore
 @MainActor struct CatalogView: View {
     @Bindable var store: MercadoStore
     let purchases: PurchaseStore
+    let reminders: CarullaReminders
     let link: HouseholdLink
     let isDemo: Bool
     let showPurchases: () -> Void
@@ -69,6 +70,9 @@ import MercadoCore
                     prompt: "Buscar producto, p. ej. limón")
         .toolbar {
             ToolbarItem(placement: .principal) { MarketWordmark() }
+            ToolbarItem(placement: .topBarLeading) {
+                MarketSettingsLink(purchases: purchases, reminders: reminders, isDemo: isDemo)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     let key = selectedKey ?? filtered.categories.first?.key ?? store.catalog.categories.first?.key ?? ""
