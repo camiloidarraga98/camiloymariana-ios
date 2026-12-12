@@ -131,3 +131,52 @@ test('racing first writes keep one winner with either missing schema or a missin
     assert.deepEqual(await readList(env), await winner.json());
   }
 });
+
+test('simultaneous purchases merge independent edits, while a conflicting removal is rejected', async () => {
+  const env = localEnv({catalogOnly: true});
+  const apple = {...lemon, id: 'manzana', name: 'Manzana'};
+  const edit = body => request(env, '/api/list', 'PATCH', body);
+  const selected = await Promise.all([edit({after: lemon}), edit({after: apple})]);
+  assert.deepEqual(selected.map(r => r.status), [200, 200]);
+  const changed = await Promise.all([
+    edit({before: lemon, after: {...lemon, isBought: true}}),
+    edit({before: lemon, after: {...lemon, quantity: 3}}),
+    edit({before: lemon, after: {...lemon, note: 'Verdes'}}),
+  ]);
+  assert.deepEqual(changed.map(r => r.status), [200, 200, 200]);
+  const current = await readList(env);
+  assert.equal(current.revision, 5);
+  const fruit = current.items.find(item => item.id === lemon.id);
+  assert.deepEqual(fruit, {...lemon, quantity: 3, isBought: true, note: 'Verdes'});
+  assert.equal((await edit({before: lemon, after: {...lemon, note: 'Grandes'}})).status, 409);
+  assert.equal((await edit({before: lemon})).status, 409);
+  assert.equal((await edit({before: lemon, after: {...lemon, quantity: 2}})).status, 409);
+  assert.equal((await edit({before: fruit, after: apple})).status, 400);
+  assert.equal((await edit({after: {...apple, quantity: 100}})).status, 400);
+  assert.equal((await edit({before: fruit})).status, 200);
+  assert.deepEqual(await readList(env), {revision: 6, items: [apple]});
+});
+
+test('the shared room only receives confirmed changes and rejects public publishing', async () => {
+  const events = [];
+  const env = localEnv();
+  env.LIVE = {getByName(name) {
+    assert.equal(name, 'mercado');
+    return {fetch(url, options) {
+      events.push(JSON.parse(options.body));
+      return new Response(null, {status: 204});
+    }};
+  }};
+  assert.equal((await request(env, '/api/live', 'POST', {type: 'catalog'})).status, 405);
+  assert.equal((await request(env, '/api/live', 'GET', undefined, {Origin: 'https://other.invalid'})).status, 403);
+  const saved = await request(env, '/api/list', 'PATCH', {after: lemon});
+  await request(env, '/api/list', 'PATCH', {after: lemon});
+  await request(env, '/api/list', 'PUT', {items: [], revision: 0});
+  const cleared = await request(env, '/api/list', 'PUT', {items: [], revision: 1});
+  await request(env, '/api/catalog/products/limon', 'DELETE');
+  await request(env, '/api/catalog/products/limon/restore', 'POST');
+  assert.deepEqual(events, [
+    {type: 'list', list: await saved.json()}, {type: 'list', list: await cleared.json()},
+    {type: 'catalog'}, {type: 'catalog'},
+  ]);
+});

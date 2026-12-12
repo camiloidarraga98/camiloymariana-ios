@@ -1,4 +1,5 @@
 import { aisles as baseAisles } from './productos.js';
+import { connectMarket } from './en-vivo.js';
 
 const storageKey = 'mercado-de-la-casa:lista:v1';
 const pending = 'pending';
@@ -31,6 +32,11 @@ const ui = {
   emptySearch: byId('empty-search'),
   browseCatalog: byId('browse-catalog'),
   resetList: byId('reset-list'),
+  clearBought: byId('clear-bought'),
+  liveStatus: byId('live-status'),
+  connection: byId('connection'),
+  noteDialog: byId('note-dialog'),
+  note: byId('item-note'),
   resetDialog: byId('reset-dialog'),
   status: byId('status'),
   listMessage: byId('list-message'),
@@ -61,6 +67,9 @@ let savingList = false;
 let listRead;
 let legacySelections = readLegacySelections();
 let resetRevision;
+let resetBoughtOnly;
+let originalNoteItem;
+let connection = 'connecting';
 let undoRemoval;
 let lastCategory;
 let hideToastTimer;
@@ -98,6 +107,7 @@ function connectionMessage(message) {
 function syncPublicCatalog(openKey, skipQueue=false) {
   if (refreshPromise && !skipQueue) return refreshPromise;
   const current = api().then(({aisles:incoming}) => {
+    if (refreshPromise !== current) return false;
     if (!Array.isArray(incoming) || incoming.length !== initialAisles.length) throw new Error('Catálogo inválido.');
     const changed = JSON.stringify(aisles) !== JSON.stringify(incoming);
     aisles = incoming;
@@ -108,6 +118,7 @@ function syncPublicCatalog(openKey, skipQueue=false) {
     else refresh();
     return true;
   }).catch(() => {
+    if (refreshPromise !== current) return false;
     serverReady = false;
     connectionMessage('No se pudo cargar el catálogo compartido. Vuelve a abrir o recargar la página para editar.');
     refresh();
@@ -147,21 +158,23 @@ async function requestList(method = 'GET', body) {
 }
 
 function applyList(snapshot) {
+  if (revision !== null && snapshot.revision < revision) return;
   listAvailable = true;
   if (revision === snapshot.revision) return;
+  if (undoRemoval?.list) dismissCatalogFeedback();
   const next = new Map(snapshot.items.map(item => [item.id, item]));
   const sameRows = next.size === selections.size && [...next].every(([id, item]) => {
     const old = selections.get(id);
     return old && old.name === item.name && old.category === item.category
-      && old.note === item.note && old.quantity === item.quantity;
+      && old.note === item.note;
   });
   revision = snapshot.revision;
   selections = next;
   if (!sameRows) rebuildList();
 }
 
-function syncList() {
-  if (savingList || listRead) return;
+function syncList(force = false) {
+  if (savingList || (listRead && !force)) return;
   const current = requestList().then(snapshot => {
     if (listRead !== current) return;
     if (!listAvailable) listMessage('');
@@ -176,14 +189,21 @@ function syncList() {
   listRead = current;
 }
 
-async function saveList(next, announcement) {
+async function saveList(next, announcement, {edit, allowUndo = false} = {}) {
   if (savingList || !listAvailable) return false;
+  const previous = {revision, items: [...selections.values()]};
   savingList = true;
   listRead = null;
   listMessage('');
   refresh();
   try {
-    applyList(await requestList('PUT', {revision, items: [...next.values()]}));
+    const saved = edit
+      ? await requestList('PATCH', edit)
+      : await requestList('PUT', {revision, items: [...next.values()]});
+    applyList(saved);
+    if (allowUndo && saved.revision === previous.revision + 1 && revision === saved.revision) {
+      showCatalogFeedback(announcement, {list: previous.items, revision});
+    }
     ui.status.textContent = announcement;
     return true;
   } catch (error) {
@@ -242,23 +262,39 @@ function element(tag, className, text) {
 }
 
 function changeSelection(id, status, announcement) {
-  const next = new Map(selections);
-  if (status) {
-    const entry = next.get(id) ?? {...products.get(id), quantity: 1};
-    next.set(id, {...entry, isBought: status === bought});
-  } else {
-    next.delete(id);
-  }
-  return saveList(next, announcement);
+  const before = selections.get(id);
+  const entry = before ?? {...products.get(id), quantity: 1};
+  const after = status ? {...entry, isBought: status === bought} : null;
+  return saveList(null, announcement, {edit: {before, after}, allowUndo: !after});
 }
 
-function createRow([id, name, note, quantity], categoryLabel, mode) {
+function quantityControl(id, name) {
+  const control = element('div', 'quantity');
+  const count = element('span', 'amount');
+  const button = (increment, label) => {
+    const step = element('button', '', increment > 0 ? '+' : '−');
+    step.type = 'button';
+    step.setAttribute('aria-label', label + ' cantidad de ' + name);
+    step.addEventListener('click', () => {
+      const before = selections.get(id);
+      if (!before) return;
+      const quantity = before.quantity + increment;
+      if (quantity < 1 || quantity > 99) return;
+      const after = {...before, quantity};
+      saveList(null, name + ', cantidad ' + quantity, {edit: {before, after}});
+    });
+    return step;
+  };
+  control.append(button(-1, 'Disminuir'), count, button(1, 'Aumentar'));
+  return control;
+}
+
+function createRow([id, name, note], categoryLabel, mode) {
   const row = element('li', 'product');
   row.dataset.product = id;
   const label = element('span', 'product-label');
   label.append(element('span', 'product-name', name));
   if (note) label.append(element('span', 'product-note', note));
-  if (quantity > 1) label.append(element('span', 'product-note', 'Cantidad: ' + quantity));
 
   let toggle;
   if (mode === catalog) {
@@ -300,20 +336,39 @@ function createRow([id, name, note, quantity], categoryLabel, mode) {
 
     const control = element('label', 'product-control');
     control.append(toggle, label);
-    const remove = element('button', 'icon-button remove', '×');
+    const menu = element('details', 'product-options');
+    const dots = element('summary', 'product-dots', '···');
+    dots.setAttribute('aria-label', 'Opciones de ' + name);
+    dots.addEventListener('click', () => closeProductMenus(menu));
+    const options = element('div', 'item-actions');
+    const editNote = element('button', 'edit-note', note ? 'Editar nota' : 'Añadir nota');
+    editNote.type = 'button';
+    editNote.addEventListener('click', () => {
+      menu.open = false;
+      originalNoteItem = selections.get(id);
+      if (!originalNoteItem) return;
+      byId('note-title').textContent = name;
+      ui.note.value = originalNoteItem.note ?? '';
+      ui.noteDialog.showModal();
+      ui.note.focus();
+    });
+    const remove = element('button', 'remove', 'Retirar de mi lista');
     remove.type = 'button';
     remove.setAttribute('aria-label', `Quitar ${name} de mi lista`);
     remove.addEventListener('click', async () => {
+      menu.open = false;
       if (!await changeSelection(id, null, `${name} retirado de tu lista.`)) return;
       const category = ui.list.querySelector('.category:not([hidden])');
       const remainingCheckbox = category?.querySelector('.product:not([hidden]) .buy-check');
       const nextControl = remainingCheckbox ?? ui.list.querySelector('.category:not([hidden]) summary');
       (nextControl ?? ui.browseCatalog).focus();
     });
-    row.append(control, remove);
+    options.append(editNote, remove);
+    menu.append(dots, options);
+    row.append(control, quantityControl(id, name), menu);
   }
 
-  return { id, row, toggle, searchText: normalize(`${name} ${categoryLabel}`) };
+  return { id, row, toggle, searchText: normalize(`${name} ${categoryLabel} ${note ?? ''}`) };
 }
 
 const categoryPaths = [
@@ -356,7 +411,7 @@ function shoppingAisles() {
       groups.set(item.category, group);
       other.categories.push(group);
     }
-    group.items.push([item.id, item.name, item.note, item.quantity]);
+    group.items.push([item.id, item.name, item.note]);
   }
   return other.categories.length ? [...sections, other] : sections;
 }
@@ -414,14 +469,13 @@ function rebuildCatalog(openKey) {
   const openKeys = new Set([...ui.catalog.querySelectorAll('.category[open]')].map(group => group.dataset.category));
   if (openKey) openKeys.add(openKey);
   ui.catalog.replaceChildren();
-  ui.list.replaceChildren();
-  panes = { [catalog]: createView(ui.catalog, catalog), [shoppingList]: createView(ui.list, shoppingList) };
+  panes[catalog] = createView(ui.catalog, catalog);
   for (const group of ui.catalog.querySelectorAll('.category')) group.open = openKeys.has(group.dataset.category);
   refresh();
 }
 
 function closeProductMenus(except) {
-  for (const menu of ui.catalog.querySelectorAll('.product-options[open]')) {
+  for (const menu of document.querySelectorAll('.product-options[open]')) {
     if (menu !== except) menu.open = false;
   }
 }
@@ -473,7 +527,6 @@ function filterView(tokens) {
         const item = selections.get(id);
         const status = item ? (item.isBought ? bought : pending) : null;
         toggle.disabled = savingList || !listAvailable || (view === catalog && !serverReady);
-        if (view === shoppingList) row.querySelector('.remove').disabled = toggle.disabled;
         const statusMatches = view === catalog || (Boolean(status) && (statusFilter === 'all' || status === statusFilter));
         const visible = aisleMatches && statusMatches && tokens.every((word) => searchText.includes(word));
         row.hidden = !visible;
@@ -484,6 +537,12 @@ function filterView(tokens) {
         } else {
           if (!savingList) toggle.checked = status === bought;
           row.dataset.bought = String(toggle.checked);
+          const quantity = row.querySelector('.quantity');
+          quantity.firstElementChild.disabled = toggle.disabled || item.quantity === 1;
+          quantity.lastElementChild.disabled = toggle.disabled || item.quantity === 99;
+          quantity.querySelector('.amount').textContent = item.quantity;
+          row.querySelector('.remove').disabled = toggle.disabled;
+          row.querySelector('.edit-note').disabled = toggle.disabled;
         }
       }
 
@@ -505,6 +564,12 @@ function filterView(tokens) {
 }
 
 function refresh() {
+  let state = savingList ? 'saving' : connection;
+  if (state === 'live' && (!listAvailable || !serverReady)) state = 'connecting';
+  const labels = {live: 'En vivo', offline: 'Sin conexión', polling: 'Reconectando…',
+    connecting: 'Conectando…', saving: 'Guardando…'};
+  ui.liveStatus.dataset.state = state;
+  ui.connection.textContent = labels[state];
   const isCatalog = view === catalog;
   const query = normalize(ui.search.value);
   const tokens = query ? query.split(/\s+/) : [];
@@ -516,7 +581,7 @@ function refresh() {
   ui.add.hidden = !isCatalog;
   ui.add.disabled = !serverReady || editing;
   ui.form.querySelector('[type=submit]').disabled = editing;
-  ui.undo.disabled = editing;
+  ui.undo.disabled = editing || savingList;
   for (const button of ui.catalog.querySelectorAll('.product-remove')) button.disabled = !serverReady || editing;
   ui.catalog.hidden = !isCatalog;
   ui.list.hidden = isCatalog;
@@ -525,8 +590,18 @@ function refresh() {
   ui.clearSearch.hidden = ui.search.value.length === 0;
   ui.emptyList.hidden = !emptyList;
   ui.emptySearch.hidden = matches > 0 || emptyList || (!isCatalog && revision === null);
+  if (!ui.emptySearch.hidden) {
+    let title = 'Sin resultados';
+    if (!isCatalog && !query && aisleFilter === 'all') {
+      if (statusFilter === pending) title = '¡Todo comprado!';
+      if (statusFilter === bought) title = 'Aún no hay productos comprados';
+    }
+    ui.emptySearch.querySelector('h2').textContent = title;
+  }
   ui.resetList.hidden = isCatalog || !selections.size || Boolean(query);
   ui.resetList.disabled = savingList || !listAvailable;
+  ui.clearBought.hidden = ui.resetList.hidden || numberBought === 0;
+  ui.clearBought.disabled = ui.resetList.disabled;
   ui.listBadge.textContent = selections.size;
   ui.mobileCount.textContent = selections.size;
   ui.mobileCatalog.setAttribute('aria-pressed', String(isCatalog));
@@ -565,6 +640,15 @@ function clearSearch() {
 ui.catalogBadge.textContent = products.size;
 ui.catalogButton.addEventListener('click', () => switchView(catalog));
 ui.listButton.addEventListener('click', () => switchView(shoppingList));
+for (const filter of [pending, bought]) {
+  byId('show-' + filter).addEventListener('click', () => {
+    switchView(shoppingList);
+    ui.search.value = '';
+    aisleFilter = 'all';
+    statusFilter = filter;
+    refresh();
+  });
+}
 ui.search.addEventListener('input', () => { closeProductMenus(); refresh(); });
 ui.clearSearch.addEventListener('click', clearSearch);
 ui.resetSearch.addEventListener('click', () => {
@@ -588,18 +672,41 @@ ui.browseCatalog.addEventListener('click', () => {
   (ui.catalogButton.getClientRects().length ? ui.catalogButton : ui.mobileCatalog).focus();
 });
 ui.importList.addEventListener('click', importLegacyList);
-ui.resetList.addEventListener('click', () => {
+byId('cancel-note').addEventListener('click', () => ui.noteDialog.close());
+byId('note-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const before = originalNoteItem;
+  const note = ui.note.value.trim() || null;
+  if (note === (before.note ?? null)) return ui.noteDialog.close();
+  ui.noteDialog.close();
+  await saveList(null, 'Nota actualizada.', {edit: {before, after: {...before, note}}});
+});
+function confirmRemoval(boughtOnly) {
+  resetBoughtOnly = boughtOnly;
   resetRevision = revision;
+  byId('reset-title').textContent = boughtOnly ? '¿Retirar los comprados?' : '¿Vaciar la lista?';
+  byId('reset-description').textContent = boughtOnly
+    ? 'Se retirarán los productos comprados para todos. Los pendientes seguirán en la lista.'
+    : 'Se retirarán todos los productos de la lista compartida en la web y en el iPhone.';
+  byId('confirm-reset').textContent = boughtOnly ? 'Retirar comprados' : 'Vaciar lista';
   ui.resetDialog.returnValue = '';
   ui.resetDialog.showModal();
-});
+}
+ui.resetList.addEventListener('click', () => confirmRemoval(false));
+ui.clearBought.addEventListener('click', () => confirmRemoval(true));
 ui.resetDialog.addEventListener('close', async () => {
   if (ui.resetDialog.returnValue !== 'reset') return;
   if (revision !== resetRevision) {
     listMessage('La lista cambió mientras estaba abierta la confirmación. Revísala antes de vaciarla.');
     return;
   }
-  if (await saveList(new Map(), 'La lista compartida está vacía.')) ui.browseCatalog.focus();
+  const next = resetBoughtOnly ? new Map([...selections].filter(([,item]) => !item.isBought)) : new Map();
+  const message = resetBoughtOnly ? 'Comprados retirados.' : 'La lista compartida está vacía.';
+  if (await saveList(next, message, {allowUndo: true})) {
+    statusFilter = 'all';
+    refresh();
+    if (!selections.size) ui.browseCatalog.focus();
+  }
 });
 window.addEventListener('storage', event => {
   if (event.key === storageKey || event.key === null) {
@@ -607,17 +714,6 @@ window.addEventListener('storage', event => {
     refresh();
   }
 });
-const refreshWhenVisible = () => {
-  if (document.visibilityState !== 'visible') return;
-  syncList();
-  if (!editing && !ui.editor.open) syncPublicCatalog();
-};
-window.addEventListener('focus', refreshWhenVisible);
-document.addEventListener('visibilitychange', refreshWhenVisible);
-setInterval(() => { if (document.visibilityState === 'visible') syncList(); }, 15000);
-setInterval(() => {
-  if (document.visibilityState === 'visible' && !editing && !ui.editor.open) syncPublicCatalog();
-}, 30000);
 
 for (const [i, {label,categories}] of baseAisles.entries()) {
   const group = element('optgroup');
@@ -674,6 +770,12 @@ ui.form.addEventListener('submit', async event => {
 });
 ui.undo.addEventListener('click', async () => {
   if (!undoRemoval || editing) return;
+  if (undoRemoval.list) {
+    if (revision !== undoRemoval.revision) return dismissCatalogFeedback();
+    const previous = new Map(undoRemoval.list.map(item => [item.id, item]));
+    await saveList(previous, 'Lista recuperada.');
+    return;
+  }
   const {id, name, groupKey} = undoRemoval;
   editing = true;
   refresh();
@@ -701,5 +803,26 @@ document.addEventListener('keydown', event => {
 });
 
 refresh();
-syncPublicCatalog();
-syncList();
+connectMarket({
+  status(state) {
+    connection = state;
+    if (state === 'offline') {
+      listAvailable = false;
+      serverReady = false;
+    }
+    refresh();
+  },
+  updateList(snapshot) {
+    if (!Number.isSafeInteger(snapshot?.revision) || !Array.isArray(snapshot.items)) return;
+    if (revision !== null && snapshot.revision <= revision) return;
+    listRead = null;
+    listMessage('');
+    applyList(snapshot);
+    refresh();
+  },
+  updateCatalog() { syncPublicCatalog(null, true); },
+  refresh(subscribed) {
+    syncList(subscribed);
+    if (!editing) syncPublicCatalog(null, subscribed);
+  },
+});

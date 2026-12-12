@@ -6,6 +6,12 @@
   "workers_dev": true,
   "keep_vars": true,
   "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "LIVE", "class_name": "MercadoLive" }]
+  },
+  "migrations": [
+    { "tag": "mercado-live-v1", "new_sqlite_classes": ["MercadoLive"] }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
