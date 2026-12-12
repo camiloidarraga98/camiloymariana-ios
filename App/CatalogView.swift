@@ -112,7 +112,7 @@ import MercadoCore
             Text("Modo demo").font(.caption.weight(.medium)).accessibilityIdentifier("demo-label")
         }
         if !purchases.homeReady {
-            HomeAccessView(link: link, purchases: purchases)
+            MarketConnectionView(link: link, purchases: purchases)
         } else {
             let total = store.catalog.products.count
             let stocked = store.catalog.products.filter { purchases.inventory.has($0.id) }.count
@@ -120,8 +120,8 @@ import MercadoCore
                 Text("Pendientes · \(total - stocked)").tag(false)
                 Text("En casa · \(stocked)").tag(true)
             }.pickerStyle(.segmented).accessibilityIdentifier("market-sections")
-            if purchases.usesServer && !purchases.inventory.started && purchases.inventory.seedID == nil {
-                Label("Sin compra inicial verificada de PriceSmart.", systemImage: "info.circle")
+            if purchases.usesServer {
+                Label("Mercado público · Cualquiera puede ver y editar el carrito.", systemImage: "globe")
                     .font(.footnote).foregroundStyle(Palette.muted)
             }
             Button {

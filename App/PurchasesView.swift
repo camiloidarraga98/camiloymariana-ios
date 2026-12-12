@@ -22,10 +22,10 @@ import MercadoCore
                     .listRowInsets(EdgeInsets())
                 HStack {
                     if purchases.usesServer && !purchases.homeReady {
-                        Label(purchases.needsPairing ? "Sin vincular" : "Conectando…", systemImage: "lock.fill")
+                        Label(purchases.syncMessage == nil ? "Conectando…" : "Sin conexión", systemImage: "network")
                     } else if purchases.usesServer {
-                        Label(purchases.isSaving ? "Guardando…" : "Hogar compartido",
-                              systemImage: purchases.isSaving ? "arrow.triangle.2.circlepath" : "lock.fill")
+                        Label(purchases.isSaving ? "Guardando…" : "Mercado público",
+                              systemImage: purchases.isSaving ? "arrow.triangle.2.circlepath" : "globe")
                     } else {
                         Label("Demostración", systemImage: "iphone")
                     }
@@ -33,11 +33,15 @@ import MercadoCore
                     Text(purchases.ledger.history.count == 1 ? "1 registro" : "\(purchases.ledger.history.count) registros")
                 }
                 .font(.caption).foregroundStyle(Palette.muted)
+                if purchases.usesServer {
+                    Text("Cualquier visitante puede ver las compras, las fechas y los importes.")
+                        .font(.footnote).foregroundStyle(Palette.muted)
+                }
                 if purchases.usesServer, purchases.homeReady, let householdOrigin {
                     Menu {
                         Link("Abrir en el navegador", destination: householdOrigin)
-                        ShareLink(item: householdOrigin) { Label("Compartir enlace sin código", systemImage: "square.and.arrow.up") }
-                    } label: { Label("Este hogar en la web", systemImage: "globe") }
+                        ShareLink(item: householdOrigin) { Label("Compartir enlace", systemImage: "square.and.arrow.up") }
+                    } label: { Label("Mercado en la web", systemImage: "globe") }
                 }
             }
             .listRowBackground(Palette.ivory).listRowSeparator(.hidden)
@@ -424,7 +428,10 @@ import MercadoCore
                             LabeledContent(item.name, value: "× \(item.quantity)")
                         }
                     } footer: {
-                        Text("Solo los productos marcados pasarán a En casa. El recibo se guardará en el historial del hogar.")
+                        Text("Solo los productos marcados pasarán a En casa.")
+                        if purchases.usesServer {
+                            Text("La tienda, la fecha y el total serán públicos.")
+                        }
                     }
                 }
                 Section {

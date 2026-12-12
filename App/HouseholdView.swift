@@ -1,8 +1,7 @@
 import SwiftUI
-import Security
 import MercadoCore
 
-/// The origin is a build setting, never text entered alongside a credential.
+/// The app and its web link use the same server configured at build time.
 @MainActor struct HouseholdLink {
     let origin: URL?
     let client: HouseholdClient
@@ -18,75 +17,23 @@ import MercadoCore
         #endif
         let allowed = configured.flatMap { HouseholdClient.allowed($0) ? $0 : nil }
         origin = allowed
-        client = HouseholdClient(origin: allowed, token: allowed.flatMap { Self.load($0) })
-    }
-
-    private static func query(_ origin: URL) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "co.camiloymariana.mercado.private.hogar",
-         kSecAttrAccount as String: origin.absoluteString]
-    }
-    private static func load(_ origin: URL) -> String? {
-        var lookup = query(origin)
-        lookup[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(lookup as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-    func pair(_ grant: String) async throws {
-        guard let origin else { throw CatalogError.invalidResponse }
-        try await client.pair(with: grant) {
-            try await Self.save(grant, origin: origin)
-        }
-    }
-    private static func save(_ grant: String, origin: URL) throws {
-        let lookup = Self.query(origin)
-        let value: [String: Any] = [
-            kSecValueData as String: Data(grant.utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ]
-        var status = SecItemAdd(lookup.merging(value) { _, new in new } as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            status = SecItemUpdate(lookup as CFDictionary, value as CFDictionary)
-        }
-        guard status == errSecSuccess else { throw CatalogError.invalidResponse }
+        client = HouseholdClient(origin: allowed)
     }
 }
 
-@MainActor struct HomeAccessView: View {
+@MainActor struct MarketConnectionView: View {
     let link: HouseholdLink
     let purchases: PurchaseStore
-    @State private var credential = ""
-    @State private var error: String?
-    @State private var pairing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Hogar compartido", systemImage: "lock.fill").font(.headline)
             if link.origin == nil {
-                Text("El servicio privado aún no está configurado. Puedes consultar el catálogo.")
-            } else if purchases.needsPairing {
-                Text("Usa el mismo código en la web y en tus otros dispositivos. Solo tendrás que introducirlo una vez en este iPhone.")
-                SecureField("Código del hogar", text: $credential)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .textFieldStyle(.roundedBorder)
-                Button("Vincular este iPhone") {
-                    pairing = true
-                    Task {
-                        defer { pairing = false; credential = "" }
-                        do {
-                            try await link.pair(credential.trimmingCharacters(in: .whitespacesAndNewlines))
-                            await purchases.refresh()
-                        } catch { self.error = "No se pudo vincular. Revisa el código del hogar y la conexión." }
-                    }
-                }
-                .buttonStyle(MarketActionStyle()).disabled(credential.isEmpty || pairing)
-                if let error { Text(error).foregroundStyle(Palette.terracotta) }
+                Text("El mercado compartido no está configurado. Puedes consultar el catálogo.")
             } else if let message = purchases.syncMessage {
-                Text(message)
+                Label(message, systemImage: "wifi.exclamationmark")
                 Button("Reintentar") { purchases.reload() }
-            } else { ProgressView("Consultando el hogar…") }
+                    .buttonStyle(MarketActionStyle())
+            } else { ProgressView("Conectando al mercado…") }
         }
         .font(.subheadline).padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

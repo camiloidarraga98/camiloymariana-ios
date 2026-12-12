@@ -10,11 +10,10 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// This client has no fallback to the public market and no access to browser cookies.
+/// Every device uses the same public market, without a user session or credentials.
 public actor HouseholdClient: HouseholdAPI {
     private let endpoint: URL?
     private let session: URLSession
-    private var token: String?
     private var lastRead: PurchaseSnapshot?
 
     public static func allowed(_ url: URL) -> Bool {
@@ -26,16 +25,11 @@ public actor HouseholdClient: HouseholdAPI {
         #endif
         // Only the exact dedicated Worker may be selected in the signed app.
         // No arbitrary workers.dev host, preview URL, port or alias.
-        if url.absoluteString == "https://camiloymariana-hogar.jacmusic.workers.dev" { return true }
-        let domain = host.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        return url.scheme == "https" && domain != "camiloymariana.co" && domain != "www.camiloymariana.co"
-            && domain != "workers.dev" && !domain.hasSuffix(".workers.dev")
-            && domain != "chatgpt.site" && !domain.hasSuffix(".chatgpt.site")
+        return url.absoluteString == "https://camiloymariana-hogar.jacmusic.workers.dev"
     }
 
-    public init(origin: URL?, token: String? = nil) {
+    public init(origin: URL?) {
         self.endpoint = origin.flatMap { Self.allowed($0) ? $0.appendingPathComponent("v1/household") : nil }
-        self.token = token
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
@@ -44,13 +38,6 @@ public actor HouseholdClient: HouseholdAPI {
         config.timeoutIntervalForRequest = 12
         config.timeoutIntervalForResource = 18
         session = URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
-    }
-
-    public func pair(with credential: String, persist: @Sendable () async throws -> Void = {}) async throws {
-        let initial = try await send(nil, credential: credential)
-        try await persist()
-        token = credential
-        lastRead = initial
     }
 
     public func fetchPurchases() async throws -> PurchaseSnapshot { try await send(nil) }
@@ -89,17 +76,11 @@ public actor HouseholdClient: HouseholdAPI {
         try await send(Command(kind: "undo", revision: revision, eventID: id))
     }
 
-    private func send(_ command: Command?, credential candidate: String? = nil,
-                      waitingAfter: Int? = nil) async throws -> PurchaseSnapshot {
-        guard let endpoint, let credential = candidate ?? token,
-              credential.utf8.count == 43, credential.range(of: "^[A-Za-z0-9_-]{43}$",options:.regularExpression) != nil
-        else { throw CatalogError.http(401) }
+    private func send(_ command: Command?, waitingAfter: Int? = nil) async throws -> PurchaseSnapshot {
+        guard let endpoint else { throw CatalogError.invalidResponse }
         var req = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData)
-        req.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        // Never reuse a snapshot while pairing, even when two homes have
-        // the same revision. Only an authenticated GET can return 304.
-        let previous = command == nil && candidate == nil ? lastRead : nil
+        let previous = command == nil ? lastRead : nil
         if let previous {
             req.setValue("\"\(previous.revision)\"", forHTTPHeaderField: "If-None-Match")
             if waitingAfter == previous.revision {
@@ -115,9 +96,7 @@ public actor HouseholdClient: HouseholdAPI {
         }
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse, http.url == endpoint else { throw CatalogError.invalidResponse }
-        guard candidate != nil || credential == token else { throw CatalogError.invalidResponse }
         if http.statusCode == 304, let previous { return previous }
-        if candidate == nil && (http.statusCode == 401 || http.statusCode == 403) { lastRead = nil }
         guard http.statusCode == 200 else { throw CatalogError.http(http.statusCode) }
         guard http.mimeType == "application/json" else { throw CatalogError.notJSON }
         let decoder = JSONDecoder()
@@ -127,7 +106,7 @@ public actor HouseholdClient: HouseholdAPI {
               snapshot.revision > (command?.revision ?? -1) else { throw CatalogError.invalidResponse }
         try snapshot.ledger.validate()
         try inventory.validate(history: snapshot.ledger.history)
-        if candidate == nil, snapshot.revision >= (lastRead?.revision ?? 0) { lastRead = snapshot }
+        if snapshot.revision >= (lastRead?.revision ?? 0) { lastRead = snapshot }
         return snapshot
     }
 }

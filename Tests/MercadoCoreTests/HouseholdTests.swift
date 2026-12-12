@@ -77,20 +77,20 @@ final class HouseholdTests: XCTestCase {
         }
     }
 
-    func testPrivateOriginExcludesPublicMarketAndInsecureURLs() {
+    func testOtherOriginsCannotReplaceTheSharedMarket() {
         for address in ["https://camiloymariana.co", "https://WWW.CAMILOYMARIANA.CO./",
                         "https://demo.workers.dev", "https://demo.chatgpt.site", "http://private.invalid",
                         "https://user@private.invalid", "https://private.invalid/api",
                         "https://private.invalid?home=1", "https://private.invalid/#code"] {
             XCTAssertFalse(HouseholdClient.allowed(URL(string: address)!), address)
         }
-        XCTAssertTrue(HouseholdClient.allowed(URL(string: "https://private.invalid")!))
+        XCTAssertFalse(HouseholdClient.allowed(URL(string: "https://private.invalid")!))
         #if !DEBUG
         XCTAssertFalse(HouseholdClient.allowed(URL(string: "http://localhost:8789")!))
         #endif
     }
 
-    @MainActor func testUnpairedDevicePreservesPrivateArchiveAndDoesNotInferStock() async throws {
+    @MainActor func testDisconnectedDevicePreservesLocalArchiveAndDoesNotInferStock() async throws {
         let old = receipt(0)
         let archive = HouseholdArchive()
         try archive.save(PurchaseLedger(history: [old]))
@@ -98,7 +98,7 @@ final class HouseholdTests: XCTestCase {
         let store = PurchaseStore(storage: archive, remote: HouseholdClient(origin: nil))
         await store.refresh()
         store.importPrevious()
-        XCTAssertTrue(store.needsPairing)
+        XCTAssertNotNil(store.syncMessage)
         XCTAssertFalse(store.homeReady)
         XCTAssertFalse(store.start(store: "Carulla", entries: [milk]))
         XCTAssertEqual(store.previous.history, [old])

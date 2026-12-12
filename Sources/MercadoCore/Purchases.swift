@@ -127,9 +127,8 @@ extension PurchaseLedger {
 @MainActor @Observable public final class PurchaseStore {
     public static let suggestedStores = ["PriceSmart", "Carulla", "Éxito", "Costco"]
     public private(set) var inventory = HouseholdInventory()
-    public private(set) var needsPairing = false
     public private(set) var isReporting = false
-    public var homeReady: Bool { storageAvailable && syncMessage == nil && !needsPairing }
+    public var homeReady: Bool { storageAvailable && syncMessage == nil }
     private let demo: Bool
     public private(set) var ledger = PurchaseLedger()
     public private(set) var storageAvailable = false
@@ -204,26 +203,13 @@ extension PurchaseLedger {
             guard state.revision >= (confirmed?.revision ?? 0) else { return }
             accept(state)
         } catch {
-            if !lockIfRevoked(error), !Task.isCancelled { syncMessage = "Sin conexión con el hogar. No se guardarán cambios." }
+            if !Task.isCancelled { syncMessage = "Sin conexión al mercado. Se reintentará automáticamente." }
         }
-    }
-
-    private func lockIfRevoked(_ failure: Error) -> Bool {
-        guard remote is any HouseholdAPI, let code = failure as? CatalogError,
-              code == .http(401) || code == .http(403) else { return false }
-        needsPairing = true
-        storageAvailable = false
-        confirmed = nil
-        inventory = HouseholdInventory()
-        ledger = PurchaseLedger()
-        syncMessage = "Vincula este iPhone al hogar."
-        return true
     }
 
     private func accept(_ snapshot: PurchaseSnapshot) {
         guard snapshot.revision >= (confirmed?.revision ?? 0) else { return }
         confirmed = snapshot
-        needsPairing = false
         if let latest = snapshot.inventory, latest != inventory { inventory = latest }
         if ledger != snapshot.ledger { ledger = snapshot.ledger }
         storageAvailable = true
@@ -240,10 +226,10 @@ extension PurchaseLedger {
 
     public func followHousehold() async {
         guard let service = remote as? any HouseholdAPI else { return }
-        if !needsPairing { await refresh() }
+        await refresh()
         while !Task.isCancelled {
-            if needsPairing || isSaving || isReporting || reading {
-                try? await Task.sleep(for: .milliseconds(needsPairing ? 500 : 100))
+            if isSaving || isReporting || reading {
+                try? await Task.sleep(for: .milliseconds(100))
                 continue
             }
             guard let base = confirmed, syncMessage == nil else {
@@ -256,7 +242,7 @@ extension PurchaseLedger {
             do {
                 let state = try await service.waitForHousehold(after: base.revision)
                 try Task.checkCancellation()
-                if !isSaving && !isReporting && !needsPairing && syncMessage == nil,
+                if !isSaving && !isReporting && syncMessage == nil,
                    state.revision > (confirmed?.revision ?? 0) {
                     accept(state)
                 }
@@ -264,7 +250,7 @@ extension PurchaseLedger {
                 if state.revision == base.revision { try await Task.sleep(for: .milliseconds(200)) }
             } catch {
                 if Task.isCancelled { return }
-                if !lockIfRevoked(error) && !isSaving && !isReporting { await refresh() }
+                if !isSaving && !isReporting { await refresh() }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -322,7 +308,6 @@ extension PurchaseLedger {
             if undo { accept(try await service.undoEmpty(id: report.id, revision: base.revision)) }
             else { accept(try await service.reportEmpty(report, revision: base.revision)) }
         } catch {
-            if lockIfRevoked(error) { return }
             // A missing response is not a reason to issue another event.
             do {
                 let current = try await service.fetchPurchases()
@@ -331,7 +316,6 @@ extension PurchaseLedger {
                     return
                 }
             } catch {
-                if lockIfRevoked(error) { return }
                 syncMessage = "No se pudo actualizar el hogar."
             }
             self.error = "No se confirmó el cambio. Revisa el estado del producto."
@@ -361,12 +345,10 @@ extension PurchaseLedger {
             } catch {
                 // A response may be lost after a commit. Retry only definite
                 // conflicts between independent records, never an uncertain write.
-                if lockIfRevoked(error) { return }
                 let conflict = (error as? CatalogError) == .http(409)
                 let actual: PurchaseSnapshot
                 do { actual = try await remote.fetchPurchases() }
                 catch {
-                    if lockIfRevoked(error) { return }
                     ledger = base.ledger
                     syncMessage = "No se pudo confirmar la compra. Revisa la conexión y actualiza."
                     self.error = syncMessage
