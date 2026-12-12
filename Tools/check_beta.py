@@ -19,7 +19,15 @@ for info in (debug, release):
 assert debug["NSCameraUsageDescription"] == release["NSCameraUsageDescription"]
 assert config["bundleIdentifier"] == "co.camiloymariana.mercado.private"
 assert config["teamID"] == "AYHVYN8BJF"
+assert config["appStoreConnectAppID"] == "6844799990"
 project = (root / "CamiloMariana.xcodeproj/project.pbxproj").read_text()
+app_configs = [line for line in project.splitlines() if 'PRODUCT_BUNDLE_IDENTIFIER = ' + config["bundleIdentifier"] + ';' in line]
+assert len(app_configs) == 2
+for setting, key in [("CURRENT_PROJECT_VERSION", "buildNumber"), ("MARKETING_VERSION", "marketingVersion")]:
+    assert all(f"{setting} = {config[key]};" in line for line in app_configs), f"Check {setting} in Debug and Release"
+for info in (release, debug):
+    assert info["CFBundleVersion"] == "$(CURRENT_PROJECT_VERSION)"
+    assert info["CFBundleShortVersionString"] == "$(MARKETING_VERSION)"
 for value in ["ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon", "DEVELOPMENT_TEAM = " + config["teamID"], "PRODUCT_BUNDLE_IDENTIFIER = " + config["bundleIdentifier"], "PrivacyInfo.xcprivacy", "Assets.xcassets"]:
     assert value in project, "Missing project setting or resource: " + value
 scheme = ET.parse(root / "CamiloMariana.xcodeproj/xcshareddata/xcschemes/CamiloMariana TestFlight.xcscheme").getroot()
@@ -47,5 +55,6 @@ assert export["teamID"] == config["teamID"]
 assert export["method"] == "app-store-connect"
 assert export["destination"] == "export"
 assert export["testFlightInternalTestingOnly"] is True
+assert export["manageAppVersionAndBuildNumber"] is False
 assert "provisioningProfiles" not in export, "Do not import another app's provisioning profiles"
 print(json.dumps({"source_packaging": "PASS", "bundle_id": config["bundleIdentifier"], "team_id": config["teamID"], "version": config["marketingVersion"], "build": config["buildNumber"], "icon": "1024x1024 RGB PNG, no alpha", "release_transport": "HTTPS, no localhost exception", "protected_permissions": ["NSCameraUsageDescription"], "privacy_manifest": "included", "archive_scheme": "CamiloMariana TestFlight / Release", "distribution": "internal TestFlight only", "native_ios_build": "PENDING", "signed_archive": "PENDING", "upload": "PENDING", "processing": "PENDING", "app_store_connect_app_id": config["appStoreConnectAppID"], "remote_repository": config["repository"]}, ensure_ascii=False, indent=2))
