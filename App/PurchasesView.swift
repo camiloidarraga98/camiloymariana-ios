@@ -8,7 +8,7 @@ import MercadoCore
     @State private var sheet: ActionSheet?
     @State private var dismissDraft = false
     private enum ActionSheet: String, Identifiable {
-        case start, selectProduct, receipt
+        case start, importList, selectProduct, scan, receipt
         var id: String { rawValue }
     }
 
@@ -35,13 +35,28 @@ import MercadoCore
                 draftSections(draft)
             } else {
                 Section {
+                    importButton
                     Button { sheet = .start } label: {
                         Label("Nueva compra", systemImage: "cart.badge.plus")
-                            .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                            .font(.headline).frame(maxWidth: .infinity, minHeight: 40)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .accessibilityIdentifier("purchase-new")
                 }.listRowBackground(Palette.ivory)
+            }
+
+            if purchases.storageAvailable {
+                Section {
+                    NavigationLink {
+                        ReferenceLibrary(purchases: purchases, market: market)
+                    } label: {
+                        HStack {
+                            Label("Códigos y marcas", systemImage: "barcode")
+                            Spacer()
+                            Text("\(purchases.ledger.references.count)").foregroundStyle(Palette.muted)
+                        }
+                    }.accessibilityIdentifier("purchase-references")
+                }.listRowBackground(Palette.porcelain)
             }
 
             if purchases.storageAvailable && !purchases.ledger.history.isEmpty {
@@ -84,6 +99,11 @@ import MercadoCore
             }
         }
         .listStyle(.insetGrouped)
+        .safeAreaInset(edge: .bottom) {
+            if purchases.storageAvailable, let draft = purchases.ledger.draft {
+                cartActions(draft)
+            }
+        }
         .scrollContentBackground(.hidden).background(Palette.ivory)
         .foregroundStyle(Palette.night)
         .navigationTitle("Compras").navigationBarTitleDisplayMode(.inline)
@@ -103,6 +123,10 @@ import MercadoCore
             switch action {
             case .start:
                 NewPurchaseSheet(purchases: purchases, entries: market.entries)
+            case .importList:
+                PurchaseImportSheet(purchases: purchases, market: market)
+            case .scan:
+                BarcodeSheet(purchases: purchases, market: market, destination: .cart)
             case .selectProduct:
                 PurchaseProductSheet(purchases: purchases, market: market)
             case .receipt:
@@ -121,13 +145,45 @@ import MercadoCore
         } message: { Text("No aparecerá en tu historial y «Mi lista» no cambiará.") }
     }
 
+    private var importButton: some View {
+        Button { sheet = .importList } label: {
+            Label("Importar de Mi lista", systemImage: "checklist")
+                .font(.headline).frame(maxWidth: .infinity, minHeight: 40)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled((market.entries.isEmpty && !market.hasPreviousList) || market.isMutating)
+        .accessibilityIdentifier("purchase-import")
+    }
+
+    private func cartActions(_ draft: PurchaseDraft) -> some View {
+        HStack(spacing: 10) {
+            Button { sheet = .scan } label: {
+                Label("Escanear", systemImage: "barcode.viewfinder")
+                    .frame(maxWidth: .infinity, minHeight: 40)
+            }
+            .tint(Palette.olive).accessibilityIdentifier("purchase-scan")
+            Button { sheet = .receipt } label: {
+                Label("Finalizar", systemImage: "checkmark.seal")
+                    .frame(maxWidth: .infinity, minHeight: 40)
+            }
+            .disabled(!draft.lines.contains(where: \.checked))
+            .accessibilityLabel("Finalizar compra").accessibilityIdentifier("purchase-finish")
+        }
+        .font(.subheadline.weight(.semibold)).buttonStyle(.borderedProminent)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(.regularMaterial)
+    }
+
     @ViewBuilder private func draftSections(_ draft: PurchaseDraft) -> some View {
         let checked = draft.lines.filter(\.checked).count
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Text(draft.store).font(.system(.title2, design: .serif))
                 Text("\(checked) de \(draft.lines.count) productos marcados").font(.subheadline).foregroundStyle(Palette.muted)
+                ProgressView(value: Double(checked), total: Double(max(1, draft.lines.count)))
+                    .tint(Palette.olive)
             }.padding(.vertical, 5)
+            importButton
             Button { sheet = .selectProduct } label: { Label("Añadir desde catálogo", systemImage: "plus.circle") }
                 .accessibilityIdentifier("purchase-find")
         } header: {
@@ -140,14 +196,28 @@ import MercadoCore
                         Button { purchases.toggleChecked(id: line.id) } label: {
                             Label(line.name, systemImage: line.checked ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(line.checked ? Palette.olive : Palette.night)
-                                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("purchase-check-\(line.id)")
                         .accessibilityValue(line.checked ? "Marcado" : "Sin marcar")
+                        if let note = line.note {
+                            Text(note).font(.footnote).foregroundStyle(Palette.muted)
+                        }
+                        ForEach(line.references) { reference in
+                            HStack {
+                                Label(reference.label, systemImage: "barcode").font(.footnote)
+                                Spacer()
+                                Button {
+                                    purchases.removeScan(id: line.id, code: reference.barcode)
+                                } label: { Image(systemName: "xmark.circle").frame(width: 44, height: 44) }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Retirar \(reference.label) de esta compra")
+                            }
+                        }
                         Stepper("Cantidad: \(line.quantity)", value: Binding {
                             purchases.ledger.draft?.lines.first(where: { $0.id == line.id })?.quantity ?? line.quantity
-                        } set: { purchases.setQuantity(id: line.id, quantity: $0) }, in: 1...99)
+                        } set: { purchases.setQuantity(id: line.id, quantity: $0) }, in: max(1, line.references.count)...99)
                             .font(.subheadline).foregroundStyle(Palette.muted)
                     }.swipeActions {
                         Button("Retirar", role: .destructive) { purchases.remove(id: line.id) }
@@ -156,14 +226,6 @@ import MercadoCore
             }.listRowBackground(Color.white.opacity(0.75))
         }
         Section {
-            Button { sheet = .receipt } label: {
-                Label("Finalizar compra", systemImage: "checkmark.seal")
-                    .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(checked == 0)
-            .accessibilityIdentifier("purchase-finish")
-
             Button("Descartar compra", role: .destructive) { dismissDraft = true }
                 .foregroundStyle(Palette.terracotta)
         } footer: {
@@ -174,6 +236,143 @@ import MercadoCore
 
 @MainActor private func errorBinding(_ store: PurchaseStore) -> Binding<Bool> {
     Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })
+}
+
+@MainActor struct PurchaseImportSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let purchases: PurchaseStore
+    var onImported: () -> Void
+    @State private var current: PurchaseSelection
+    @State private var previous: PurchaseSelection
+    @State private var scans: [String: [ProductReference]]
+    @State private var usePrevious: Bool
+    @State private var store: String
+    @State private var custom: String
+
+    init(purchases: PurchaseStore, market: MercadoStore, onImported: @escaping () -> Void = {}) {
+        self.purchases = purchases
+        self.onImported = onImported
+        let place = purchases.ledger.draft?.store ?? PurchaseStore.suggestedStores[0]
+        let preset = PurchaseStore.suggestedStores.contains(place)
+        _store = State(initialValue: preset ? place : "")
+        _custom = State(initialValue: preset ? "" : place)
+        _current = State(initialValue: PurchaseSelection(market.entries))
+        _previous = State(initialValue: PurchaseSelection(market.previousEntries))
+        _scans = State(initialValue: market.listReferences)
+        _usePrevious = State(initialValue: market.entries.isEmpty && market.hasPreviousList)
+    }
+
+    private var name: String { store.isEmpty ? custom.trimmingCharacters(in: .whitespacesAndNewlines) : store }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Tienda de esta compra") {
+                    Picker("Tienda", selection: $store) {
+                        ForEach(PurchaseStore.suggestedStores, id: \.self) { Text($0).tag($0) }
+                        Text("Otra tienda").tag("")
+                    }.accessibilityIdentifier("import-store")
+                    if store.isEmpty {
+                        TextField("Nombre de la tienda", text: $custom)
+                            .textInputAutocapitalization(.words)
+                            .accessibilityIdentifier("import-custom-store")
+                    }
+                }
+                if !previous.items.isEmpty {
+                    Section {
+                        Picker("Lista de origen", selection: $usePrevious) {
+                            Text("Mi lista").tag(false)
+                            Text("Lista anterior del iPhone").tag(true)
+                        }
+                    } footer: {
+                        Text("La lista anterior se copia directamente a la compra privada y permanece en este iPhone.")
+                    }
+                }
+                ImportRows(selection: usePrevious ? $previous : $current, draft: purchases.ledger.draft)
+            }
+            .scrollContentBackground(.hidden).background(Palette.ivory)
+            .navigationTitle("Importar de Mi lista").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+            }
+            .safeAreaInset(edge: .bottom) {
+                let selection = usePrevious ? previous : current
+                VStack(spacing: 8) {
+                    Text("\(selection.selectedIDs.count) de \(selection.items.count) seleccionados")
+                        .font(.subheadline.weight(.medium))
+                    Button {
+                        if purchases.importSelection(selection, store: name, scans: usePrevious ? [:] : scans) {
+                            dismiss()
+                            onImported()
+                        }
+                    } label: {
+                        Label("Importar a la compra", systemImage: "cart.badge.plus")
+                            .font(.headline).frame(maxWidth: .infinity, minHeight: 40)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(selection.selectedIDs.isEmpty || !(1...60).contains(name.count))
+                    .accessibilityIdentifier("import-confirm")
+                }
+                .padding(.horizontal, 18).padding(.vertical, 10)
+                .background(.regularMaterial)
+            }
+            .alert("No se pudo importar", isPresented: errorBinding(purchases)) {
+                Button("Entendido") { purchases.error = nil }
+            } message: { Text(purchases.error ?? "") }
+        }.tint(Palette.night)
+    }
+}
+
+private struct ImportRows: View {
+    @Binding var selection: PurchaseSelection
+    let draft: PurchaseDraft?
+    var body: some View {
+        Section {
+            Menu {
+                Button("Toda la lista") { selection.select() }
+                Button("Solo comprados") { selection.select(bought: true) }
+                Button("Solo pendientes") { selection.select(bought: false) }
+                Button("Ninguno") { selection.clear() }
+            } label: {
+                HStack {
+                    Label("Seleccionar productos", systemImage: "checklist")
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.caption)
+                }
+            }
+            .accessibilityIdentifier("import-choose")
+            if selection.items.isEmpty {
+                Text("Esta lista está vacía.").foregroundStyle(Palette.muted)
+            }
+            ForEach(selection.items) { item in
+                let selected = selection.selectedIDs.contains(item.id)
+                Button { selection.toggle(item.id) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.title2).foregroundStyle(selected ? Palette.olive : Palette.muted)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.name).font(.body.weight(.medium))
+                            Text(item.isBought ? "Comprado" : "Pendiente")
+                                .font(.caption).foregroundStyle(item.isBought ? Palette.olive : Palette.muted)
+                            if let existing = draft?.lines.first(where: { $0.id == item.id }) {
+                                Text("Ya en el carrito · \(existing.quantity) ud.").font(.caption).foregroundStyle(Palette.muted)
+                            }
+                        }
+                        Spacer()
+                        Text("×\(item.quantity)").monospacedDigit()
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("import-item-\(item.id)")
+            }
+        } header: {
+            Text("Se conservan las marcas de comprado")
+        } footer: {
+            Text(draft == nil ? "Se copiarán los productos elegidos. Mi lista seguirá igual."
+                 : "Los productos repetidos conservan la cantidad del carrito. La tienda elegida se aplica a toda esta compra.")
+        }.listRowBackground(Palette.porcelain)
+    }
 }
 
 @MainActor private struct NewPurchaseSheet: View {
@@ -271,10 +470,31 @@ import MercadoCore
     @Bindable var purchases: PurchaseStore
     @State private var amount = ""
     @State private var currency: PurchaseCurrency = .cop
+    @State private var chooseDate = false
+    @State private var purchaseDate = Date.now
     private var receipt: PurchaseReceipt? { PurchaseReceipt(amount, currency: currency) }
     var body: some View {
         NavigationStack {
             Form {
+                if let draft = purchases.ledger.draft {
+                    Section {
+                        LabeledContent("Tienda", value: draft.store)
+                        LabeledContent("Productos marcados", value: "\(draft.lines.filter(\.checked).count)")
+                    } footer: {
+                        Text("Solo se guardarán los productos marcados. Mi lista seguirá igual.")
+                    }
+                }
+                Section {
+                    Toggle("Elegir fecha y hora", isOn: $chooseDate).tint(Palette.olive)
+                        .accessibilityIdentifier("purchase-custom-date")
+                    if chooseDate {
+                        DatePicker("Compra", selection: $purchaseDate, in: ...Date.now,
+                                   displayedComponents: [.date, .hourAndMinute])
+                        .accessibilityIdentifier("purchase-date")
+                    }
+                } footer: {
+                    Text(chooseDate ? "Se guardará la fecha y hora elegidas." : "Se registrará la fecha y hora al pulsar Guardar.")
+                }
                 Section {
                     TextField("Total", text: $amount).keyboardType(.decimalPad)
                     Picker("Moneda", selection: $currency) {
@@ -290,7 +510,7 @@ import MercadoCore
                 ToolbarItem(placement: .cancellationAction) { Button("Volver") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Guardar") {
-                        if purchases.finish(receipt: receipt) { dismiss() }
+                        if purchases.finish(receipt: receipt, now: chooseDate ? purchaseDate : .now) { dismiss() }
                     }
                     .disabled(!amount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && receipt == nil)
                     .accessibilityIdentifier("purchase-save")
@@ -309,14 +529,21 @@ private struct PurchaseDetail: View {
         List {
             Section {
                 LabeledContent("Tienda", value: purchase.store)
-                LabeledContent("Fecha", value: purchase.finishedAt.formatted(date: .abbreviated, time: .shortened))
+                LabeledContent("Fecha y hora", value: purchase.finishedAt.formatted(date: .abbreviated, time: .standard))
                 if let receipt = purchase.receipt {
                     LabeledContent("Total", value: receipt.amount.formatted(.currency(code: receipt.currency.rawValue)))
                 }
             }.listRowBackground(Color.white.opacity(0.75))
             Section("Productos comprados") {
                 ForEach(purchase.lines) { line in
-                    LabeledContent(line.name, value: "\(line.quantity)")
+                    VStack(alignment: .leading, spacing: 6) {
+                        LabeledContent(line.name, value: "\(line.quantity)")
+                        if let note = line.note { Text(note).font(.footnote).foregroundStyle(Palette.muted) }
+                        ForEach(line.references) { item in
+                            Text(item.label).font(.subheadline.weight(.medium)).foregroundStyle(Palette.olive)
+                            if item.label != item.id { Text(item.id).font(.caption.monospacedDigit()) }
+                        }
+                    }
                 }
             }.listRowBackground(Color.white.opacity(0.75))
         }

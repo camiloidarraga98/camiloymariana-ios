@@ -16,7 +16,7 @@ private struct WebItem: Codable, Equatable {
     var isBought: Bool
 }
 
-private struct WebList: Codable {
+private struct WebList: Codable, Equatable {
     var revision: Int
     var items: [WebItem]
 }
@@ -121,6 +121,71 @@ private struct ReconnectingCatalog: CatalogAPI, MarketEventSource {
         let deadline = ContinuousClock.now + .seconds(3)
         while store.isMutating && ContinuousClock.now < deadline { await Task.yield() }
         XCTAssertFalse(store.isMutating)
+    }
+
+    func testScanMarksExactlyOnceAndImportsLocalBrandWithoutSharingIt() async throws {
+        let server = ShoppingListServer()
+        let phone = store(server)
+        await phone.refresh()
+        let code = try XCTUnwrap(RetailBarcode("4006381333931"))
+        let reference = try XCTUnwrap(ProductReference(barcode: code, product: product, brand: "Marca privada"))
+        let missing = await phone.markScanned(reference)
+        XCTAssertFalse(missing)
+        let empty = await server.list
+        XCTAssertEqual(empty.revision, 0)
+        phone.toggleProduct(product, category: category)
+        await finishWrite(phone)
+        phone.setQuantity(id: product.id, quantity: 3)
+        await finishWrite(phone)
+        let first = await phone.markScanned(reference)
+        let again = await phone.markScanned(reference)
+        XCTAssertTrue(first && again)
+        let web = await server.list
+        XCTAssertEqual(web.revision, 3)
+        XCTAssertEqual(web.items.count, 1)
+        XCTAssertEqual(web.items.first?.quantity, 3)
+        XCTAssertEqual(web.items.first?.isBought, true)
+        XCTAssertEqual(web.items.first?.note, product.note)
+        let body = try JSONEncoder().encode(phone.entries)
+        XCTAssertFalse(String(decoding: body, as: UTF8.self).contains(reference.brand))
+        XCTAssertFalse(String(decoding: body, as: UTF8.self).contains(code.value))
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let purchases = PurchaseStore(storage: FilePurchaseLedgerStorage(url: url))
+        XCTAssertTrue(purchases.saveReference(reference))
+        XCTAssertTrue(purchases.importSelection(PurchaseSelection(phone.entries), store: "Carulla", scans: phone.listReferences))
+        XCTAssertTrue(purchases.finish())
+        XCTAssertEqual(purchases.ledger.history.first?.lines.first?.references, [reference])
+        let after = await server.list
+        XCTAssertEqual(after, web)
+        phone.toggleBought(id: product.id)
+        await finishWrite(phone)
+        XCTAssertNil(phone.listReferences[product.id])
+    }
+
+    func testImportOldBoughtListPrivatelyAndExplicitlyConfirmScanOutsideSharedList() async throws {
+        let server = ShoppingListServer()
+        let old = ShoppingEntry(product: product, category: category, quantity: 4, isBought: true)
+        let phone = store(server, previous: [old])
+        await phone.refresh()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let purchases = PurchaseStore(storage: FilePurchaseLedgerStorage(url: url))
+        XCTAssertTrue(purchases.importSelection(PurchaseSelection(phone.previousEntries), store: "Éxito"))
+        XCTAssertTrue(purchases.finish())
+        XCTAssertEqual(purchases.ledger.history.first?.lines.first?.quantity, 4)
+        XCTAssertEqual(phone.previousEntries, [old])
+        let initial = await server.list
+        XCTAssertEqual(initial.revision, 0)
+        let code = try XCTUnwrap(RetailBarcode("96385074"))
+        let reference = try XCTUnwrap(ProductReference(barcode: code, product: product))
+        let added = await phone.markScanned(reference, allowAdd: true)
+        XCTAssertTrue(added)
+        let updated = await server.list
+        XCTAssertEqual(updated.items.first?.id, product.id)
+        XCTAssertEqual(updated.items.first?.isBought, true)
+        XCTAssertEqual(updated.revision, 1)
     }
 
     func testWebAndIPhoneShareSelectionBoughtQuantityAndRemoval() async throws {

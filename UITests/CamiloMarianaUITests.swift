@@ -116,6 +116,67 @@ import XCTest
         app.buttons["undo"].tap()
         XCTAssertTrue(app.buttons["product-arandanos"].waitForExistence(timeout: 10))
     }
+    func testImportOnlyBoughtItemsAndChoosePurchaseTime() {
+        let app = launch()
+        openCategory("0:0", in: app)
+        app.buttons["product-arandanos"].tap()
+        app.buttons["product-manzanas"].tap()
+        tapTab("Mi lista", in: app)
+        app.buttons["shopping-arandanos"].tap()
+        app.buttons["list-import"].tap()
+        let bought = app.buttons["import-item-arandanos"]
+        XCTAssertTrue(bought.waitForExistence(timeout: 5))
+        XCTAssertTrue(bought.isSelected)
+        XCTAssertFalse(app.buttons["import-item-manzanas"].isSelected)
+        app.buttons["import-store"].tap()
+        app.buttons["Carulla"].tap()
+        app.buttons["import-confirm"].tap()
+        XCTAssertTrue(app.staticTexts["Carulla"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["purchase-check-arandanos"].value as? String, "Marcado")
+        XCTAssertFalse(app.buttons["purchase-check-manzanas"].exists)
+        app.buttons["purchase-finish"].tap()
+        app.switches["purchase-custom-date"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["purchase-date"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["purchase-save"].tap()
+        XCTAssertTrue(app.buttons["purchase-history-row"].waitForExistence(timeout: 5))
+        tapTab("Mi lista", in: app)
+        XCTAssertTrue(app.staticTexts["1 comprado"].exists)
+        XCTAssertTrue(app.staticTexts["1 pendiente"].exists)
+    }
+
+    func testAssociateBarcodeThenRecognizeItInPrivateCart() {
+        let app = launch()
+        openCategory("0:2", in: app)
+        app.buttons["product-leche"].tap()
+        tapTab("Mi lista", in: app)
+        app.buttons["list-scan"].tap()
+        func enterCode() {
+            let number = app.textFields["barcode-number"]
+            XCTAssertTrue(number.waitForExistence(timeout: 5))
+            number.tap()
+            number.typeText("4006381333931")
+            app.buttons["barcode-search"].tap()
+        }
+        enterCode()
+        app.buttons["barcode-product-leche"].tap()
+        app.textFields["barcode-brand"].tap()
+        app.textFields["barcode-brand"].typeText("Marca A")
+        app.buttons["barcode-associate"].tap()
+        XCTAssertTrue(app.staticTexts["barcode-done"].waitForExistence(timeout: 5))
+        app.buttons["barcode-close"].tap()
+        XCTAssertTrue(app.staticTexts["1 comprado"].waitForExistence(timeout: 5))
+        tapTab("Compras", in: app)
+        app.buttons["purchase-new"].tap()
+        app.buttons["purchase-start"].tap()
+        app.buttons["purchase-scan"].tap()
+        enterCode()
+        XCTAssertTrue(app.staticTexts["barcode-done"].waitForExistence(timeout: 5))
+        app.buttons["barcode-close"].tap()
+        XCTAssertTrue(app.buttons["purchase-check-leche"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["purchase-check-leche"].value as? String, "Marcado")
+        XCTAssertTrue(app.buttons["purchase-finish"].isEnabled)
+    }
+
     func testPurchaseResumesThenSavesAndLeavesListUntouched() {
         let app = launch()
         openCategory("0:0", in: app)

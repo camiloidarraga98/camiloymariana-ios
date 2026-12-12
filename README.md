@@ -50,6 +50,12 @@ La web y la app abren el catálogo con tarjetas ilustradas. Cada tarjeta indica 
 
 En «Mi lista» los productos se agrupan por categoría. Al marcar una compra se actualiza el progreso sin mover la fila mientras está activo el filtro Todos. En la web de escritorio, el panel lateral permite marcar las cinco selecciones más recientes desde el catálogo. En iPhone, el botón de canasta lleva a la lista completa. Los importes de Compras y los avisos de Carulla siguen en el dispositivo.
 
+## Registrar una compra en el iPhone
+
+En **Compras → Importar de Mi lista** se eligen tienda y productos, incluidos los que ya se marcaron como comprados. También se puede importar la lista privada anterior si aún existe en el dispositivo. Al finalizar se guarda la fecha y hora actual o una anterior elegida por el usuario.
+
+El lector de **Mi lista** marca productos del listado compartido. El lector de **Compras** actúa sobre el carrito privado. Cada código identifica una referencia de un producto, con marca y presentación opcionales. El permiso de cámara se solicita al abrir el lector y se ofrece entrada manual. Los códigos y el historial se guardan en el iPhone. Consulta la [guía de compras y códigos](Validation/COMPRAS.md).
+
 ## Catálogo compartido
 
 La app y la web usan el mismo dominio `https://camiloymariana.co`, sin login:

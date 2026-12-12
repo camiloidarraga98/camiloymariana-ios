@@ -3,7 +3,14 @@ import Observation
 
 @MainActor @Observable public final class MercadoStore {
     public private(set) var catalog = Catalog.empty
-    public private(set) var entries: [ShoppingEntry] = []
+    public private(set) var entries: [ShoppingEntry] = [] {
+        didSet {
+            // These private scans must never enter the public ShoppingEntry.
+            let bought = Set(entries.lazy.filter(\.isBought).map(\.id))
+            listReferences = listReferences.filter { bought.contains($0.key) }
+        }
+    }
+    public private(set) var listReferences: [String: [ProductReference]] = [:]
     public private(set) var isLoading = false
     public private(set) var isMutating = false
     public private(set) var hasLoaded = false
@@ -14,7 +21,7 @@ import Observation
     @ObservationIgnored private let sharedList: (any ShoppingListAPI)?
     @ObservationIgnored private var fetchingList = false
     private var listRevision: Int?
-    private var previousEntries: [ShoppingEntry] = []
+    public private(set) var previousEntries: [ShoppingEntry] = []
     public private(set) var listSyncMessage: String?
     public private(set) var isLive = false
     @ObservationIgnored private var needsRefresh = false
@@ -237,6 +244,31 @@ import Observation
         next[index].isBought.toggle()
         commitList(next, message: next[index].isBought ? "Marcado como comprado" : "Marcado como pendiente", id: id)
     }
+    /// Scanning never unchecks an item. Adding a missing product requires
+    /// a separate confirmation because the list can be public.
+    public func markScanned(_ reference: ProductReference, allowAdd: Bool = false) async -> Bool {
+        guard listIsReady, !isMutating else { return false }
+        let id = reference.productID
+        var next = entries
+        if let index = next.firstIndex(where: { $0.id == id }) {
+            next[index].isBought = true
+        } else {
+            guard allowAdd, let category = catalog.categories.first(where: { $0.items.contains { $0.id == id } }),
+                  let product = category.items.first(where: { $0.id == id }) else { return false }
+            next.append(ShoppingEntry(product: product, category: category.label, isBought: true))
+        }
+        if next != entries {
+            let save = commitList(next, message: "\(reference.productName) en comprados", id: id)
+            await save?.value
+        }
+        guard entries.contains(where: { $0.id == id && $0.isBought }) else { return false }
+        var codes = listReferences[id] ?? []
+        codes.removeAll { $0.barcode == reference.barcode }
+        codes.append(reference)
+        listReferences[id] = codes
+        return true
+    }
+
     public func setQuantity(id: String, quantity: Int) {
         guard !isMutating, (1...99).contains(quantity) else { return }
         var next = entries
@@ -263,16 +295,16 @@ import Observation
         guard !isMutating, boughtCount > 0 else { return }
         commitList(entries.filter { !$0.isBought }, message: "Comprados retirados de tu lista")
     }
-    private func commitList(_ next: [ShoppingEntry], message: String, id: String? = nil) {
+    @discardableResult private func commitList(_ next: [ShoppingEntry], message: String, id: String? = nil) -> Task<Void, Never>? {
         if let sharedList {
-            guard let listRevision else { return }
+            guard let listRevision else { return nil }
             let previous = entries
             let change = SharedShoppingList(revision: listRevision, items: next)
             let edit = id.map { key in
                 ItemEdit(before: previous.first { $0.id == key }, after: next.first { $0.id == key })
             }
             isMutating = true
-            Task {
+            return Task {
                 defer { isMutating = false }
                 guard await saveShared(change, using: sharedList, edit: edit) else { return }
                 // An unrelated purchase may have landed before this edit. An undo
@@ -280,12 +312,12 @@ import Observation
                 undoAction = self.listRevision == listRevision + 1 ? .list(previous) : nil
                 notice = message
             }
-            return
         }
         do {
             try storage.save(next)
             undoAction = .list(entries); entries = next; notice = message
         } catch { errorMessage = "No pudimos guardar tu lista. \(error.localizedDescription)" }
+        return nil
     }
     private func saveShared(_ change: SharedShoppingList, using sharedList: any ShoppingListAPI, edit: ItemEdit? = nil) async -> Bool {
         do {

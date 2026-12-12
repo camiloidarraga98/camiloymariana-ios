@@ -39,7 +39,8 @@ enum AppTab: Hashable { case catalog, list, purchases }
             .tabItem { Label("Catálogo", systemImage: "square.grid.2x2") }
             .tag(AppTab.catalog)
             NavigationStack {
-                ShoppingListView(store: store) { tab = .catalog }
+                ShoppingListView(store: store, purchases: purchases, browseCatalog: { tab = .catalog },
+                                 showPurchases: { tab = .purchases })
                     .safeAreaInset(edge: .bottom) { UndoBanner(store: store) }
             }
             .tabItem { Label("Mi lista", systemImage: "checklist") }

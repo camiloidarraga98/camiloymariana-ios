@@ -22,15 +22,37 @@ public struct PurchaseLine: Codable, Equatable, Identifiable, Sendable {
     public let category: String
     public var quantity: Int
     public var checked: Bool
+    public let note: String?
+    // Optional fields allow pre-scanner drafts and receipts to be decoded unchanged.
+    private var scanned: [ProductReference]?
+    public var references: [ProductReference] { scanned ?? [] }
 
     init(_ entry: ShoppingEntry, checked: Bool = false) {
         id = entry.id; name = entry.name; category = entry.category; quantity = entry.quantity
+        note = entry.note
         self.checked = checked
+    }
+
+    mutating func record(_ reference: ProductReference) {
+        guard reference.productID == id else { return }
+        checked = true
+        if let index = references.firstIndex(where: { $0.barcode == reference.barcode }) {
+            scanned?[index] = reference
+            return
+        }
+        scanned = references + [reference]
+        // The same scan never increments quantity. Distinct presentations
+        // account for at least one unit each, within the planned quantity.
+        quantity = max(quantity, references.count)
+    }
+
+    mutating func removeReference(_ code: RetailBarcode) {
+        scanned?.removeAll { $0.barcode == code }
     }
 }
 public struct PurchaseDraft: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
-    public let store: String
+    public var store: String
     public let startedAt: Date
     public var lines: [PurchaseLine]
 }
@@ -44,8 +66,16 @@ public struct CompletedPurchase: Codable, Equatable, Identifiable, Sendable {
 public struct PurchaseLedger: Codable, Equatable, Sendable {
     public var draft: PurchaseDraft?
     public var history: [CompletedPurchase]
-    public init(draft: PurchaseDraft? = nil, history: [CompletedPurchase] = []) {
+    public var references: [ProductReference]
+    public init(draft: PurchaseDraft? = nil, history: [CompletedPurchase] = [], references: [ProductReference] = []) {
         self.draft = draft; self.history = history
+        self.references = references
+    }
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        draft = try values.decodeIfPresent(PurchaseDraft.self, forKey: .draft)
+        history = try values.decode([CompletedPurchase].self, forKey: .history)
+        references = try values.decodeIfPresent([ProductReference].self, forKey: .references) ?? []
     }
 }
 @MainActor public protocol PurchaseLedgerStorage {
@@ -61,10 +91,17 @@ private enum PurchaseLedgerError: Error { case malformed }
         let ledger = try JSONDecoder().decode(PurchaseLedger.self, from: Data(contentsOf: url))
         func validLines(_ lines: [PurchaseLine]) -> Bool {
             Set(lines.map(\.id)).count == lines.count &&
-            lines.allSatisfy { !$0.id.isEmpty && !$0.name.trimmed.isEmpty && (1...99).contains($0.quantity) }
+            lines.allSatisfy { line in
+                !line.id.isEmpty && !line.name.trimmed.isEmpty && (1...99).contains(line.quantity)
+                && line.references.count <= line.quantity
+                && Set(line.references.map(\.id)).count == line.references.count
+                && line.references.allSatisfy { $0.isValid && $0.productID == line.id }
+            }
         }
         let ids = ledger.history.map(\.id) + (ledger.draft.map { [$0.id] } ?? [])
-        guard Set(ids).count == ids.count, ledger.draft.map({ !$0.store.trimmed.isEmpty && validLines($0.lines) }) ?? true,
+        guard Set(ledger.references.map(\.id)).count == ledger.references.count,
+              ledger.references.allSatisfy(\.isValid),
+              Set(ids).count == ids.count, ledger.draft.map({ !$0.store.trimmed.isEmpty && validLines($0.lines) }) ?? true,
               ledger.history.allSatisfy({ !$0.store.trimmed.isEmpty && !$0.lines.isEmpty &&
                   validLines($0.lines) && $0.lines.allSatisfy(\.checked) &&
                   ($0.receipt.map { !$0.amount.isNaN && $0.amount >= 0 } ?? true) }) else { throw PurchaseLedgerError.malformed }
@@ -97,15 +134,112 @@ private enum PurchaseLedgerError: Error { case malformed }
     }
 
     @discardableResult public func start(store name: String, entries: [ShoppingEntry], now: Date = .now) -> Bool {
-        guard ledger.draft == nil, (1...60).contains(name.trimmed.count) else { return false }
+        guard ledger.draft == nil else { return false }
+        return merge(store: name, entries: entries.filter { !$0.isBought }, scans: [:], now: now)
+    }
+
+    /// Import exactly the reviewed selection, including purchases already marked on the list.
+    @discardableResult public func importSelection(_ selection: PurchaseSelection, store name: String,
+                                                   scans: [String: [ProductReference]] = [:], now: Date = .now) -> Bool {
+        guard !selection.selectedIDs.isEmpty else { return false }
+        return merge(store: name, entries: selection.selected, scans: scans, now: now)
+    }
+
+    private func merge(store name: String, entries: [ShoppingEntry],
+                       scans: [String: [ProductReference]], now: Date) -> Bool {
+        guard (1...60).contains(name.trimmed.count) else { return false }
         let cleaned = name.trimmed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let candidates = Self.suggestedStores + ledger.history.map(\.store)
         let store = candidates.first { $0.searchKey == cleaned.searchKey } ?? cleaned
         var next = ledger
-        var seen = Set<String>()
-        let lines = entries.filter { !$0.isBought && seen.insert($0.id).inserted }.map { PurchaseLine($0) }
-        next.draft = PurchaseDraft(id: UUID(), store: store, startedAt: now, lines: lines)
+        var draft = ledger.draft ?? PurchaseDraft(id: UUID(), store: store, startedAt: now, lines: [])
+        draft.store = store
+        for entry in entries {
+            guard !entry.id.isEmpty, !entry.name.trimmed.isEmpty, (1...99).contains(entry.quantity) else { return false }
+            let index = draft.lines.firstIndex { $0.id == entry.id } ?? draft.lines.count
+            if index == draft.lines.count { draft.lines.append(PurchaseLine(entry)) }
+            // A second import may promote a pending line, never reset a local edit.
+            if entry.isBought {
+                draft.lines[index].checked = true
+                for reference in scans[entry.id] ?? [] where ledger.references.contains(reference) {
+                    draft.lines[index].record(reference)
+                }
+                guard draft.lines[index].quantity <= 99 else { return tooManyReferences() }
+            }
+        }
+        next.draft = draft
         return commit(next)
+    }
+
+    public func reference(for code: RetailBarcode) -> ProductReference? {
+        ledger.references.first(where: { $0.barcode == code })
+    }
+
+    @discardableResult public func saveReference(_ reference: ProductReference, replacing prior: ProductReference? = nil) -> Bool {
+        let current = self.reference(for: reference.barcode)
+        guard current != reference else { return true }
+        guard current == prior, reference.isValid else {
+            error = "Ese código ya tiene otra asociación. Revísala en Códigos y marcas."
+            return false
+        }
+        var next = ledger
+        if var draft = next.draft, let prior,
+           let index = draft.lines.firstIndex(where: { $0.id == prior.productID }),
+           draft.lines[index].references.contains(prior) {
+            if prior.productID == reference.productID {
+                let checked = draft.lines[index].checked
+                draft.lines[index].record(reference)
+                draft.lines[index].checked = checked
+            } else {
+                draft.lines[index].removeReference(prior.barcode)
+            }
+            next.draft = draft
+        }
+        next.references.removeAll { $0.barcode == reference.barcode }
+        next.references.append(reference)
+        return commit(next)
+    }
+
+    public func forgetReference(_ reference: ProductReference) {
+        var next = ledger
+        next.references.removeAll { $0 == reference }
+        if var draft = next.draft, let index = draft.lines.firstIndex(where: { $0.id == reference.productID }) {
+            draft.lines[index].removeReference(reference.barcode)
+            next.draft = draft
+        }
+        _ = commit(next)
+    }
+
+    /// Save a new association and mark its line in the same atomic ledger write.
+    @discardableResult public func scan(_ reference: ProductReference, entry: ShoppingEntry) -> Bool {
+        guard var draft = ledger.draft, entry.id == reference.productID, !entry.name.trimmed.isEmpty,
+              reference.isValid, (1...99).contains(entry.quantity) else { return false }
+        var next = ledger
+        if let saved = self.reference(for: reference.barcode) {
+            guard saved == reference else {
+                error = "Este código ya está asociado a \(saved.productName)."
+                return false
+            }
+        } else {
+            next.references.append(reference)
+        }
+        let index = draft.lines.firstIndex { $0.id == entry.id } ?? draft.lines.count
+        if index == draft.lines.count { draft.lines.append(PurchaseLine(entry)) }
+        draft.lines[index].record(reference)
+        guard draft.lines[index].quantity <= 99 else { return tooManyReferences() }
+        next.draft = draft
+        return next == ledger || commit(next)
+    }
+
+    private func tooManyReferences() -> Bool {
+        error = "El límite es de 99 unidades por producto."
+        return false
+    }
+
+    public func removeScan(id: String, code: RetailBarcode) {
+        guard var draft = ledger.draft, let index = draft.lines.firstIndex(where: { $0.id == id }) else { return }
+        draft.lines[index].removeReference(code)
+        saveDraft(draft)
     }
 
     public func add(_ product: Product, category: String) {
@@ -122,6 +256,7 @@ private enum PurchaseLedgerError: Error { case malformed }
 
     public func setQuantity(id: String, quantity: Int) {
         guard var draft = ledger.draft, let index = draft.lines.firstIndex(where: { $0.id == id }),
+              quantity >= draft.lines[index].references.count,
               (1...99).contains(quantity), draft.lines[index].quantity != quantity else { return }
         draft.lines[index].quantity = quantity
         saveDraft(draft)
@@ -138,7 +273,8 @@ private enum PurchaseLedgerError: Error { case malformed }
         let lines = draft.lines.filter(\.checked)
         guard !lines.isEmpty else { return false }
         var next = ledger
-        next.history.insert(CompletedPurchase(id: draft.id, store: draft.store, finishedAt: now, lines: lines, receipt: receipt), at: 0)
+        let index = next.history.firstIndex { $0.finishedAt <= now } ?? next.history.count
+        next.history.insert(CompletedPurchase(id: draft.id, store: draft.store, finishedAt: now, lines: lines, receipt: receipt), at: index)
         next.draft = nil
         return commit(next)
     }

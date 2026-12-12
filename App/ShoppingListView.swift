@@ -3,7 +3,12 @@ import MercadoCore
 
 @MainActor struct ShoppingListView: View {
     @Bindable var store: MercadoStore
+    let purchases: PurchaseStore
     let browseCatalog: () -> Void
+    let showPurchases: () -> Void
+    @State private var scan = false
+    @State private var importing = false
+    @State private var imported = false
     @State private var search = ""
     private enum Filter { case all, pending, bought }
     @State private var filter = Filter.all
@@ -32,6 +37,13 @@ import MercadoCore
                 if let message = store.listSyncMessage {
                     Text(message).font(.footnote).foregroundStyle(Palette.muted)
                     Button("Reintentar") { Task { await store.refreshList() } }
+                }
+                if purchases.storageAvailable && (!store.entries.isEmpty || store.hasPreviousList) {
+                    Button { importing = true } label: {
+                        Label("Registrar compra", systemImage: "cart.badge.plus")
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                    }.buttonStyle(.bordered).disabled(store.isMutating)
+                    .accessibilityIdentifier("list-import")
                 }
                 if store.hasPreviousList && store.listIsReady {
                     Button("Incorporar mi lista anterior a la lista pública") {
@@ -87,13 +99,28 @@ import MercadoCore
         } message: { item in
             Text(store.usesSharedList ? "\(item.name) · Visible en la lista pública" : item.name)
         }
+        .sheet(isPresented: $scan) {
+            BarcodeSheet(purchases: purchases, market: store, destination: .list)
+        }
+        .sheet(isPresented: $importing, onDismiss: {
+            if imported {
+                imported = false
+                showPurchases()
+            }
+        }) {
+            PurchaseImportSheet(purchases: purchases, market: store) { imported = true }
+        }
         .toolbar {
             ToolbarItem(placement: .principal) { MarketWordmark() }
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: browseCatalog) { Image(systemName: "plus") }
                     .accessibilityLabel("Añadir desde el catálogo")
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { scan = true } label: { Image(systemName: "barcode.viewfinder") }
+                    .accessibilityLabel("Escanear para marcar en Mi lista")
+                    .accessibilityIdentifier("list-scan")
+                    .disabled(store.isMutating || !store.listIsReady || !purchases.storageAvailable)
                 Menu {
                     Button("Retirar comprados", systemImage: "checkmark.circle") { store.clearBought() }
                         .disabled(store.boughtCount == 0)

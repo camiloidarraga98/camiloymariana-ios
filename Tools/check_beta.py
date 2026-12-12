@@ -13,7 +13,10 @@ debug = plistlib.loads((root / "App/Info-Debug.plist").read_bytes())
 assert "NSAppTransportSecurity" not in release, "Release must keep default HTTPS policy"
 assert set(debug["NSAppTransportSecurity"]["NSExceptionDomains"]) == {"localhost"}
 assert release["ITSAppUsesNonExemptEncryption"] is False
-assert not any("UsageDescription" in key for key in release), "Unexpected protected permission"
+for info in (debug, release):
+    assert {key for key in info if "UsageDescription" in key} == {"NSCameraUsageDescription"}, "Only barcode camera access is expected"
+    assert "códigos de barras" in info["NSCameraUsageDescription"]
+assert debug["NSCameraUsageDescription"] == release["NSCameraUsageDescription"]
 assert config["bundleIdentifier"] == "co.camiloymariana.mercado.private"
 assert config["teamID"] == "AYHVYN8BJF"
 project = (root / "CamiloMariana.xcodeproj/project.pbxproj").read_text()
@@ -45,4 +48,4 @@ assert export["method"] == "app-store-connect"
 assert export["destination"] == "export"
 assert export["testFlightInternalTestingOnly"] is True
 assert "provisioningProfiles" not in export, "Do not import another app's provisioning profiles"
-print(json.dumps({"source_packaging": "PASS", "bundle_id": config["bundleIdentifier"], "team_id": config["teamID"], "version": config["marketingVersion"], "build": config["buildNumber"], "icon": "1024x1024 RGB PNG, no alpha", "release_transport": "HTTPS, no localhost exception", "protected_permissions": [], "privacy_manifest": "included", "archive_scheme": "CamiloMariana TestFlight / Release", "distribution": "internal TestFlight only", "native_ios_build": "PENDING", "signed_archive": "PENDING", "upload": "PENDING", "processing": "PENDING", "app_store_connect_app_id": config["appStoreConnectAppID"], "remote_repository": config["repository"]}, ensure_ascii=False, indent=2))
+print(json.dumps({"source_packaging": "PASS", "bundle_id": config["bundleIdentifier"], "team_id": config["teamID"], "version": config["marketingVersion"], "build": config["buildNumber"], "icon": "1024x1024 RGB PNG, no alpha", "release_transport": "HTTPS, no localhost exception", "protected_permissions": ["NSCameraUsageDescription"], "privacy_manifest": "included", "archive_scheme": "CamiloMariana TestFlight / Release", "distribution": "internal TestFlight only", "native_ios_build": "PENDING", "signed_archive": "PENDING", "upload": "PENDING", "processing": "PENDING", "app_store_connect_app_id": config["appStoreConnectAppID"], "remote_repository": config["repository"]}, ensure_ascii=False, indent=2))
