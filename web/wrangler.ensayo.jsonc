@@ -6,6 +6,9 @@
   "workers_dev": true,
   "keep_vars": true,
   "preview_urls": false,
+  "services": [
+    { "binding": "MERCADO", "service": "camiloymariana-hogar" }
+  ],
   "durable_objects": {
     "bindings": [{ "name": "LIVE", "class_name": "MercadoLive" }]
   },

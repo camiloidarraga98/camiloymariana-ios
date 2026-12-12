@@ -422,9 +422,47 @@ async function publish(env, path, response) {
   if (!result.ok) throw new Error('Aviso rechazado');
 }
 
+// The iPhone and the public web use a single cart. This service binding only
+// accepts the public snapshot path. Never forward a session or choose a room.
+async function sharedMarket(request, env) {
+  const {method, headers} = request;
+  const {origin, search} = new URL(request.url);
+  if (search) return problem('Ruta no encontrada.', 404);
+  if (method !== 'GET' && method !== 'POST') return problem('Método no admitido.', 405);
+  if (headers.has('Authorization') || headers.has('X-CM-Hogar') ||
+      (headers.has('Origin') && headers.get('Origin') !== origin) ||
+      (method === 'POST' && headers.has('Sec-Fetch-Site') && headers.get('Sec-Fetch-Site') !== 'same-origin')) {
+    return problem('Origen no admitido.', 403);
+  }
+  if (!env?.MERCADO) return problem('Mercado no disponible.', 503);
+  const forward = new Headers({Accept:'application/json'});
+  for (const name of ['If-None-Match', 'Prefer', 'Content-Type']) {
+    if (headers.has(name)) forward.set(name, headers.get(name));
+  }
+  try {
+    const target = 'https://camiloymariana-hogar.jacmusic.workers.dev/v1/household';
+    const result = await env.MERCADO.fetch(new Request(target, {
+      method, headers:forward, redirect:'manual', signal:request.signal,
+      ...(method === 'POST' ? {body:request.body, duplex:'half'} : {})
+    }));
+    if (result.status !== 304 && !result.headers.get('Content-Type')?.startsWith('application/json')) {
+      return problem('Respuesta de Mercado no disponible.', 502);
+    }
+    const outgoing = new Headers({
+      'Content-Type':'application/json', 'Cache-Control':'private, no-store',
+      'X-Content-Type-Options':'nosniff', 'Cross-Origin-Resource-Policy':'same-origin'
+    });
+    if (result.headers.has('ETag')) outgoing.set('ETag', result.headers.get('ETag'));
+    return new Response(result.body, {status:result.status, headers:outgoing});
+  } catch {
+    return problem('Mercado no disponible.', 503);
+  }
+}
+
 export default {
   async fetch(request, env, context) {
     const {pathname, origin} = new URL(request.url);
+    if (pathname === '/v1/household') return sharedMarket(request, env);
     if (pathname === '/api/live') {
       if (request.method !== 'GET') return problem('Método no admitido.', 405);
       const source = request.headers.get('Origin');

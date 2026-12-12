@@ -259,3 +259,86 @@ test('las compras rechazan líneas, fechas, recibos y códigos inválidos y resp
  assert.equal((await putCart(env,0,draft)).status,503);
  assert.equal((await (await request(env,purchaseURL)).json()).revision,0);
 });
+
+test('navegación única en escritorio y móvil, con los estados del iPhone dentro de Mercado',async()=>{
+  const env=localEnv();
+  const html=await (await request(env,'/')).text();
+  assert.equal((html.match(/<nav\b/g)??[]).length,1);
+  const nav=html.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/)[1];
+  assert.deepEqual(Array.from(nav.matchAll(/<button[^>]*>(.*?)<\/button>/g),m=>m[1].replace(/<[^>]+>/g,'')),['Mercado','Compras']);
+  assert.doesNotMatch(html,/Mi lista|shopping-list|mobile-list|open-list|list-button|Vaciar lista/i);
+  for (const text of ['Pendientes','En casa','Buscar producto','Nueva compra','Historial','Añadir producto']) {
+    assert.ok(html.includes(text),text);
+  }
+  for (const match of html.matchAll(/(?:href|src)="(\/[^"]+)"/g)) {
+    assert.equal((await request(env,match[1])).status,200,match[1]);
+  }
+});
+
+test('Mercado conserva la revisión y conecta solo el estado público sin reenviar credenciales',async()=>{
+  const seen=[];
+  const env={MERCADO:{async fetch(req){
+    seen.push({path:req.url,headers:Object.fromEntries(req.headers),body:await req.text()});
+    if (req.headers.has('if-none-match')) return new Response(null,{status:304});
+    if (req.method==='POST') return Response.json({},{status:409});
+    return Response.json({revision:4},{headers:{ETag:'"4"','Set-Cookie':'session=example'}});
+  }}};
+  const path='/v1/household';
+  const result=await request(env,path,'GET',undefined,{'Cookie':'session=example',Origin:url});
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get('etag'),'"4"');
+  assert.equal(result.headers.has('set-cookie'),false);
+  assert.match(result.headers.get('cache-control'),/no-store/);
+  assert.deepEqual(await result.json(),{revision:4});
+  const waiting=await request(env,path,'GET',undefined,{'If-None-Match':'"4"',Prefer:'wait=8'});
+  assert.equal(waiting.status,304);
+  assert.equal(waiting.body,null);
+  assert.equal(seen[1].headers['if-none-match'],'"4"');
+  assert.equal(seen[1].headers.prefer,'wait=8');
+  const changed=await request(env,path,'POST',{revision:3},{Origin:url,'Sec-Fetch-Site':'same-origin'});
+  assert.equal(changed.status,409);
+  assert.deepEqual(JSON.parse(seen[2].body),{revision:3});
+  for (const call of seen) {
+    assert.equal(call.path,'https://camiloymariana-hogar.jacmusic.workers.dev/v1/household');
+    assert.equal(call.headers.cookie,undefined);
+    assert.equal(call.headers.authorization,undefined);
+    assert.equal(call.headers.origin,undefined);
+  }
+  for (const headers of [{Origin:'https://otro.invalid'},{'Sec-Fetch-Site':'cross-site'},{Authorization:'test'},{'X-CM-Hogar':'1'}]) {
+    assert.equal((await request(env,path,'POST',{},headers)).status,403);
+  }
+  assert.equal((await request(env,path+'?room=otro')).status,404);
+  assert.equal((await request(env,path,'PUT',{})).status,405);
+  assert.equal((await request(env,'/v1/link')).status,404);
+  assert.equal((await request(localEnv(),path)).status,503);
+  assert.equal(seen.length,3);
+  const wrangler=JSON.parse(await readFile(new URL('../wrangler.ensayo.jsonc',import.meta.url),'utf8'));
+  assert.deepEqual(wrangler.services,[{binding:'MERCADO',service:'camiloymariana-hogar'}]);
+});
+
+test('la selección anterior sigue intacta al compartir una compra en dos navegadores locales',async()=>{
+  const {localMarket}=await import('./local-market.mjs');
+  const env={...localEnv(),MERCADO:localMarket()};
+  const other={MERCADO:env.MERCADO};
+  const path='/v1/household';
+  assert.equal((await request(env,'/api/list','PATCH',{after:lemon})).status,200);
+  const previous=await readList(env);
+  const draft={id:crypto.randomUUID(),startedAt:Date.now()/1000,store:'Tienda local',
+    lines:[{id:'limon',name:'Limón',category:'Frutas y verduras',quantity:1,checked:false}]};
+  const send=async(client,body)=>{
+    const response=await request(client,path,'POST',body,{Origin:url});
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const first=await send(env,{kind:'cart',revision:0,draft,references:[]});
+  const waiting=request(other,path,'GET',undefined,{'If-None-Match':'"1"',Prefer:'wait=8'});
+  const marked=await send(env,{kind:'line',revision:first.revision,draftID:draft.id,productID:'limon',field:'checked',before:false,after:true});
+  assert.deepEqual(await (await waiting).json(),marked);
+  assert.deepEqual(marked.inventory.stock,{});
+  const {id,store,lines}=marked.ledger.draft;
+  const finished=await send(other,{kind:'finish',serverTime:true,revision:marked.revision,purchase:{id,store,lines}});
+  assert.equal(finished.inventory.stock.limon,id);
+  assert.equal(finished.ledger.history.length,1);
+  assert.deepEqual(await (await request(env,path)).json(),finished);
+  assert.deepEqual(await readList(env),previous);
+});

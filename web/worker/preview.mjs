@@ -3,7 +3,9 @@ import {Readable} from 'node:stream';
 import {WebSocketServer, WebSocket} from 'ws';
 import worker from '../dist/server/index.js';
 import {localEnv} from './local-db.mjs';
+import {localMarket} from './local-market.mjs';
 const env=localEnv();
+env.MERCADO=localMarket();
 const arg=(name)=>{const i=process.argv.indexOf(name);return i<0?null:process.argv[i+1]};
 const room = new WebSocketServer({noServer: true, maxPayload: 128});
 // Same worker, with an in-process room and SQLite in memory for local clients.
@@ -22,9 +24,11 @@ env.LIVE = {
 };
 const server = createServer(async (req,res)=>{
   try {
+    const controller=new AbortController();
+    res.once('close',()=>controller.abort());
     const method=req.method;
     const body=method==='GET'||method==='HEAD'?{}:{body:Readable.toWeb(req),duplex:'half'};
-    const answer=await worker.fetch(new Request('http://'+req.headers.host+req.url,{method,headers:req.headers,...body}),env);
+    const answer=await worker.fetch(new Request('http://'+req.headers.host+req.url,{method,headers:req.headers,signal:controller.signal,...body}),env);
     res.writeHead(answer.status,Object.fromEntries(answer.headers));
     if (answer.body) Readable.fromWeb(answer.body).pipe(res); else res.end();
   } catch { res.writeHead(500);res.end('Error en la vista previa'); }
